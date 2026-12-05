@@ -24,3 +24,6 @@ android/app/src/main/res/drawable/banner.png
 *.apk
 *.jks
 *.keystore
+
+# Python cache
+__pycache__/
