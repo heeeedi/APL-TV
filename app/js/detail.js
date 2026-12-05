@@ -232,6 +232,14 @@
             if (er && er.dur) mainEl.appendChild(el("div", "detail__progress", "<div class='bar'><i style='width:" + Math.round(100 * er.pos / er.dur) + "%'></i></div><span>" +
                 esc(T("S{s} E{e}", { s: start.ep.season, e: start.ep.episode }) + " · " + T("{n} min left", { n: Math.max(1, Math.round((er.dur - er.pos) / 60)) })) + "</span>"));
         }
+        // a followed series (js/follow.js): its new episode is out, your playlist does not have it yet
+        var out = it.kind === "series" && seasonKeys.length && start && !start.next && TV.follow ? TV.follow.pending(it) : null;
+        if (out) {
+            var day = "";
+            try { day = out.date ? new Date(out.date + "T12:00:00").toLocaleDateString(TV.locale, { day: "numeric", month: "long" }) : ""; } catch (e) {}
+            mainEl.appendChild(el("div", "detail__progress", TV.icon("info", 26) + "<span>" + esc(T("S{s} E{e}", { s: out.s, e: out.e }) + " · " +
+                (day ? T("Aired on {date}, not in your playlist yet", { date: day }) : T("Aired, not in your playlist yet"))) + "</span>"));
+        }
         var btnsEl = el("div", "detail__btns"), btns = [], acts = [];
         function add(cls, html, act) { var b = el("div", "btn" + (cls ? " " + cls : ""), html); btnsEl.appendChild(b); btns.push(b); acts.push(act); }
         if (it.kind === "movie") {

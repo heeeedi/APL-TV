@@ -628,6 +628,8 @@ window.TV_LANG_IT = {
     "New Episode": "Nuovo episodio",
     "New episode: {title}": "Nuovo episodio: {title}",
     "{n} series have a new episode": "{n} serie hanno un nuovo episodio",
+    "Aired on {date}, not in your playlist yet": "Trasmesso il {date}, non ancora nella tua playlist",
+    "Aired, not in your playlist yet": "Trasmesso, non ancora nella tua playlist",
     "The Saga": "La saga",
     "More Like This": "Altri simili",
     "Watched": "Visto",

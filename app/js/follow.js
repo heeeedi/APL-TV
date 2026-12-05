@@ -6,14 +6,16 @@
    Light on the TV: TMDB says when an episode came out (one small request per series, twice a day at
    most, or on the day it airs), and the playlist's server is asked only then, or every two days in
    case TMDB numbers the episodes differently (an M3U's episodes come with the playlist: nothing to
-   ask). One series at a time, a pause between two; with Light Mode, never while a video plays.
+   ask). An episode out but not in your playlist yet: asked every 6 hours for 3 days (most arrive by
+   then), then once a day, after 2 weeks every 2 days; the series' page says it is out (pending).
+   One series at a time, a pause between two; with Light Mode, never while a video plays.
    Taken out of Continue Watching (OK held), a series is no longer followed.
    ============================================================ */
 (function (global) {
     "use strict";
 
     var TV = global.TV, D = TV.data, T = TV.t;
-    var MAX = 40, KEEP = 365 * 86400000, H = 3600000, GAP = 1500, EVERY = 3 * H;
+    var MAX = 40, KEEP = 365 * 86400000, H = 3600000, GAP = 1500, EVERY = 3 * H, SLACK = 15 * 60000;   // a run every 3 h: "6 h" is the second one, not the third
     var running = false, again = false, timer = null, timerAt = 0;
 
     function state() { return TV.load("follow", {}) || {}; }
@@ -53,7 +55,7 @@
         if (!tmdbOn()) return Promise.resolve(false);
         var now = Date.now(), nextAt = s.next ? Date.parse(s.next) : 0;
         // twice a day; as soon as the next episode's day has come; once a week for a series that ended
-        var due = !s.tAt || now - s.tAt > (s.ended ? 168 : 12) * H || (nextAt && nextAt <= now && s.tAt < nextAt);
+        var due = !s.tAt || now - s.tAt > (s.ended ? 168 : 12) * H - SLACK || (nextAt && nextAt <= now && s.tAt < nextAt);
         var ask = !due ? Promise.resolve() : idOf(it, s).then(function (id) { return id ? TV.meta.tvStatus(id) : null; }).then(function (t) {
             s.tAt = now;
             if (!t) return;
@@ -63,13 +65,24 @@
         return ask.then(function () { return after(s.last, s.seen); }, function () { return false; });
     }
 
+    /* Out at TMDB, not in your playlist yet: hours between two questions to its server, longer as days go by
+       (from the day it aired; without a date, from the day APL TV learned it) */
+    function waitAired(s, now) {
+        var since = s.last && s.last.date ? Date.parse(s.last.date) : 0;
+        if (!since) since = s.airAt || (s.airAt = now);
+        var days = (now - since) / 86400000;
+        return days < 3 ? 6 : days < 14 ? 24 : 48;
+    }
+
     /* One series: its episodes from your playlist, when it is time to ask */
     function checkOne(f, st) {
         var it = f.item, line = f.line, s = st[it.id] || (st[it.id] = {}), free = !!it.eps;
-        if (s.ep !== line.ep) { s.ep = line.ep; s.seen = null; s.asked = 0; }      // another episode finished since
+        if (s.ep !== line.ep) { s.ep = line.ep; s.seen = null; s.asked = 0; s.airAt = 0; }      // another episode finished since
         return tmdbStep(it, s).then(function (aired) {
             var now = Date.now(), every = !tmdbOn() ? 12 : s.ended ? 168 : 48;
-            var due = free || !s.asked || (aired && now - s.asked > 6 * H) || now - s.asked > every * H;
+            if (aired) every = Math.min(every, waitAired(s, now));
+            else s.airAt = 0;
+            var due = free || !s.asked || now - s.asked > every * H - SLACK;
             if (!due) return null;
             s.asked = now;
             return D.seriesInfo(it).then(function (info) {
@@ -133,5 +146,13 @@
     D.onChange(function (w) { if (w === "catalog" && D.catalog()) later(20000); });
     document.addEventListener("visibilitychange", function () { if (!document.hidden && D.catalog()) later(15000); });
 
-    TV.follow = { check: function () { later(0); }, followed: followed };
+    /* For the series' page: the episode TMDB says is out, newer than the last one you watched and not found in
+       your playlist yet ({ s, e, date }), or null */
+    function pending(it) {
+        var s = it && state()[it.id], line = it && D.resumeOf(it.id);
+        if (!s || !line || !line.done || line.upNext || line.ep !== s.ep || !after(s.last, s.seen)) return null;
+        return s.last;
+    }
+
+    TV.follow = { check: function () { later(0); }, followed: followed, pending: pending };
 })(window);
