@@ -223,7 +223,7 @@
         try {
             var cont = D.continueWatching().slice(0, 12).map(function (x) {
                 var it = x.item, r = x.resume;
-                return { title: it.title || it.name, sub: r.upNext ? T("Up Next") + " · " + (r.epLabel || "") : (r.epLabel || ""), kind: it.kind,
+                return { title: it.title || it.name, sub: r.upNext ? (r.newEp ? T("New Episode") : T("Up Next")) + " · " + (r.epLabel || "") : (r.epLabel || ""), kind: it.kind,
                          image: TV.sized(it.backdrop || it.poster || "", "w780"), poster: TV.sized(it.poster || "", "w342"),
                          progress: r.upNext || !r.dur ? 0 : Math.round(100 * r.pos / r.dur) / 100, data: { resume: it.id } };
             });

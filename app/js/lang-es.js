@@ -675,6 +675,11 @@ window.TV_LANG_ES = {
     "Add one in Settings.": "Añade una en Ajustes.",
     /* Title page, player, subtitles, smart categories, hidden titles */
     "Up Next": "A continuación",
+    "New Episode": "Nuevo episodio",
+    "New episode: {title}": "Nuevo episodio: {title}",
+    "{n} series have a new episode": "{n} series tienen un episodio nuevo",
+    "Aired on {date}, not in your playlist yet": "Emitido el {date}, aún no está en tu lista",
+    "Aired, not in your playlist yet": "Emitido, aún no está en tu lista",
     "The Saga": "La saga",
     "More Like This": "Títulos similares",
     "Watched": "Visto",
