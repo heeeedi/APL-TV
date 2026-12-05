@@ -242,6 +242,15 @@
         }).catch(function () { return null; });
     }
 
+    /* A series' last and next episode, and whether it goes on (js/follow.js): a small request, kept nowhere */
+    function tvStatus(id) {
+        if (!KEY || !id) return Promise.resolve(null);
+        return tmdb("/tv/" + id, "language=en-US").then(function (d) {
+            function ep(e) { return e && e.season_number > 0 ? { s: e.season_number, e: e.episode_number, date: e.air_date || "" } : null; }
+            return d && d.id ? { status: d.status || "", last: ep(d.last_episode_to_air), next: ep(d.next_episode_to_air) } : null;
+        });
+    }
+
     /* ---------- the best rated, with many votes ----------
        TMDB's titles rated by at least 1,500 people (series: 400), 300 of each. data.js finds them in your
        catalog and orders them by weighted rating, the formula of IMDb's Top 250:
@@ -701,5 +710,5 @@
     function testKey(k) {
         return TV.fetchJSON(API + "/configuration?api_key=" + encodeURIComponent(String(k || "").trim()), { timeout: 12000, noProxy: true }).then(function (j) { return !!(j && j.images); }, function () { return false; });
     }
-    TV.meta = { setKey: setKey, testKey: testKey, keySource: function () { return global.TV_KEYS && global.TV_KEYS.tmdb ? "setup" : (TV.load("tmdbKey", "") ? "settings" : ""); }, certs: certs, certBadge: certBadge, ageCountries: COUNTRIES, ageCountry: ageCountry, themeWords: themeWords, themes: themes, themeMatch: themeMatch, themeTitles: themeTitles, bannerSafe: bannerSafe, bannerKnown: bannerKnown, allAges: allAges, similar: similar, byPerson: byPerson, collection: collection, genres: genres, genreTitles: genreTitles, topRated: topRated, trending: trending, person: person, lookup: lookup, imdbIdOf: imdbIdOf, searchTitles: searchTitles, want: want, clearQueue: clearQueue, season: season, img: img, fmt: fmt, imdbBadge: imdbBadge, known: known, enabled: function () { return !!KEY; } };
+    TV.meta = { setKey: setKey, testKey: testKey, keySource: function () { return global.TV_KEYS && global.TV_KEYS.tmdb ? "setup" : (TV.load("tmdbKey", "") ? "settings" : ""); }, certs: certs, certBadge: certBadge, ageCountries: COUNTRIES, ageCountry: ageCountry, themeWords: themeWords, themes: themes, themeMatch: themeMatch, themeTitles: themeTitles, bannerSafe: bannerSafe, bannerKnown: bannerKnown, allAges: allAges, similar: similar, byPerson: byPerson, collection: collection, genres: genres, genreTitles: genreTitles, topRated: topRated, trending: trending, person: person, lookup: lookup, imdbIdOf: imdbIdOf, searchTitles: searchTitles, want: want, clearQueue: clearQueue, season: season, tvStatus: tvStatus, img: img, fmt: fmt, imdbBadge: imdbBadge, known: known, enabled: function () { return !!KEY; } };
 })(window);

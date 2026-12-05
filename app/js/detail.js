@@ -402,7 +402,14 @@
             items.push({ label: done ? T("Mark as Unwatched") : T("Mark as Watched"), icon: "eyeCheck", run: function () { D.markWatched(it, null, !done); draw(); } });
         } else if (seasonKeys.length) {
             var all = allEps(), allDone = all.every(function (e) { return D.watched(it, e); });
-            items.push({ label: allDone ? T("Mark Series as Unwatched") : T("Mark Series as Watched"), icon: "eyeCheck", run: function () { D.markWatched(it, all, !allDone); draw(); } });
+            items.push({ label: allDone ? T("Mark Series as Unwatched") : T("Mark Series as Watched"), icon: "eyeCheck", run: function () {
+                // the series' own line too: watched to its last episode, it is followed (js/follow.js); unwatched, no longer
+                var line = D.resumeOf(it.id);
+                if (!allDone && all.length) D.setResume(it.id, { pos: 1, dur: 1, item: it.id, ep: all[all.length - 1].id, series: true, done: true, manual: true });
+                else if (allDone && line && line.done) D.setResume(it.id, null);
+                D.markWatched(it, all, !allDone);
+                draw();
+            } });
         }
         items.push({ label: T("Hide This Title"), icon: "eyeOff", run: function () { hide(it); } });
         TV.menu(it.title || it.name, items);
