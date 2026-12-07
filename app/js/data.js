@@ -346,8 +346,10 @@
         return new Promise(function (resolve) {
             var n = text.length, i = 0, a = 2166136261, b = 5381;
             (function step() {
-                var stop = Math.min(n, i + 262144);
-                for (; i < stop; i++) { var c = text.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; }
+                var t0 = Date.now();                                    // slices of ~12 ms (not a fixed size: a TV is several times slower than a PC, and every timeout waits >= 4 ms)
+                while (i < n && Date.now() - t0 < 12) {
+                    for (var stop = Math.min(n, i + 16384); i < stop; i++) { var c = text.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; }
+                }
                 if (i < n) setTimeout(step, 0); else resolve(n + ":" + (a >>> 0).toString(36) + (b >>> 0).toString(36));
             })();
         });
@@ -507,6 +509,7 @@
             var had = prev && prev[k] && prev[k].items && prev[k].items.length || 0;
             if (failed[k] || (had >= 50 && !c[k].items.length && src.type !== "stremio")) {
                 missed.push(k);
+                if (c.xh) delete c.xh[k];                 // its fingerprint is not kept: the next refresh reads it again, not "unchanged" (an empty list that stays empty is not a state to remember)
                 if (had) { c[k] = prev[k]; TV.log(k + " of " + src.name + " not received (" + (failed[k] || "empty") + "): the " + had + " from before stay"); }
                 // nothing from before either: saved as unfinished, so the next start asks again instead of keeping an
                 // empty Movies tab for 6 hours (#30: an empty list was saved and showed until a Refresh by hand)
