@@ -23,14 +23,16 @@
     }
     function seed() {
         if (q.has("real") || ls.getItem("apltv.sources")) return;
-        ls.setItem("apltv.sources", JSON.stringify([{ id: "demo", type: "m3u", name: "Demo", url: location.origin + "/demo/playlist.m3u" }]));
+        var size = parseInt(q.get("size"), 10);       // ?size=200000: a big catalog (with ?reset: made again)
+        ls.setItem("apltv.sources", JSON.stringify([{ id: "demo", type: "m3u", name: "Demo", url: location.origin + "/demo/playlist.m3u" + (size ? "?n=" + size : "") }]));
         var prefs = {}; try { prefs = JSON.parse(ls.getItem("apltv.prefs") || "{}") || {}; } catch (e) {}
         prefs.setupDone = 1; prefs.sounds = false; prefs.crashReports = "off"; prefs.autoUpdate = false;
         ls.setItem("apltv.prefs", JSON.stringify(prefs));
     }
     if (q.has("reset") && !ss.getItem("dev.resetDone")) {
+        var keep = q.has("size") ? "&size=" + q.get("size") : "";
         // clear everything, then start again on a clean address
-        clearAll(function () { ss.setItem("dev.resetDone", "1"); location.replace(location.pathname + (q.has("go") ? "?go=" + q.get("go") : "")); });
+        clearAll(function () { ss.setItem("dev.resetDone", "1"); location.replace(location.pathname + "?" + (q.has("go") ? "go=" + q.get("go") : "") + keep); });
     } else { ss.removeItem("dev.resetDone"); seed(); }
 
     // ---- the screen fits the window ----

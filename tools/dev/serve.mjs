@@ -50,6 +50,7 @@ export function start({ port = 5173, quiet = false } = {}) {
             res.write(": hi\n\n"); clients.add(res); req.on("close", () => clients.delete(res)); return;
         }
         if (p === "/__dev/harness.js") { res.writeHead(200, { ...headers, "Content-Type": TYPES[".js"] }); res.end(fs.readFileSync(path.join(HERE, "harness.js"))); return; }
+        if (p === "/demo/playlist.m3u" && url.searchParams.get("n")) { res.writeHead(200, { ...headers, "Content-Type": "audio/x-mpegurl" }); res.end(demo.bigPlaylist(origin, parseInt(url.searchParams.get("n"), 10))); return; }
         if (p === "/demo/playlist.m3u") { res.writeHead(200, { ...headers, "Content-Type": "audio/x-mpegurl" }); res.end(demo.playlist(origin)); return; }
         let m;
         if ((m = p.match(/^\/demo\/img\/poster\/(.+)\.svg$/))) { res.writeHead(200, { ...headers, "Content-Type": TYPES[".svg"] }); res.end(demo.poster(m[1])); return; }

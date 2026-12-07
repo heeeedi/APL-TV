@@ -65,3 +65,22 @@ export function logo(name) {
     const ini = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 3).toUpperCase();
     return `<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect x="16" y="16" width="224" height="224" rx="48" fill="url(#g)"/><text x="128" y="152" text-anchor="middle" font-size="84" font-weight="800" fill="#fff" font-family="sans-serif">${esc(ini)}</text></svg>`;
 }
+
+/* A big catalog for speed tests (?size=200000): n titles, 1 % channels, 60 % movies, the rest episodes of series.
+   Made-up names from word lists (the same every time), no pictures: the file stays small enough to parse quickly. */
+const W1 = "Silent Golden Broken Hidden Last First Dark Bright Lost Secret Wild Frozen Burning Crimson Electric Hollow Lonely Midnight Savage Gentle Rapid Distant Final Iron Silver Paper Glass Velvet Stolen Forgotten Endless Rising Falling Quiet Scarlet Amber Cobalt Ivory Rusty Shadow Northern Southern Eastern Western Royal Ancient Modern Hungry Sleepy Crooked Brave Clever Mighty".split(" ");
+const W2 = "Harbor Kingdom Garden Mirror River Mountain Station Window Letter Promise Shadow Empire Signal Horizon Orchard Lantern Compass Winter Summer Autumn Spring Island Bridge Tower Forest Desert Ocean Valley Canyon Village Castle Engine Circus Theatre Highway Market Library Kitchen Hotel Bakery Museum Detective Pilot Soldier Sailor Captain Doctor Teacher Hunter Dancer Painter Gardener".split(" ");
+const W3 = "of Fire|of Glass|in Paris|at Dawn|of the North|Returns|Rising|Reborn|Forever|Unleashed|Begins|Chronicles|Legacy|Awakening|Revenge|Protocol|Diaries|Files|Stories|Nights|Days|Rules|Code|Game|Run|Road|Song|Dream|Sky|Line".split("|");
+const LANGS = ["", "", "", " (FR)", " (DE)", " (ES)", " [4K]", " HD"];
+function rng(seed) { let s = seed >>> 0; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
+
+export function bigPlaylist(origin, n) {
+    const r = rng(12345), pick = (a) => a[Math.floor(r() * a.length)];
+    const out = ["#EXTM3U"], live = Math.round(n * 0.01), movies = Math.round(n * 0.6), eps = n - live - movies;
+    const cats = 40;
+    for (let i = 0; i < live; i++) { const t = `${pick(W1)} ${pick(W2)} ${pick(["TV", "News", "Sport", "Kids", "Cinema", "Music"])} ${i % 97}${pick(LANGS)}`; out.push(`#EXTINF:-1 tvg-id="b${i}" group-title="Live | Group ${i % 12}",${t}`, `${origin}/demo/stream/b${i}`); }
+    for (let i = 0; i < movies; i++) { const t = `${pick(W1)} ${pick(W2)}${r() < 0.5 ? " " + pick(W3) : ""} (${1980 + Math.floor(r() * 45)})`; out.push(`#EXTINF:-1 group-title="Movies | Category ${i % cats}",${t}`, `${origin}/movie/u/p/${i}.mp4`); }
+    const shows = Math.max(1, Math.round(eps / 20));
+    for (let i = 0; i < eps; i++) { const sh = i % shows, ep = Math.floor(i / shows), nm = `${W1[sh % W1.length]} ${W2[(sh * 7) % W2.length]} ${pick(W3)} ${Math.floor(sh / 50)}`; out.push(`#EXTINF:-1 group-title="Series | Category ${sh % cats}",${nm} S${String(1 + Math.floor(ep / 10)).padStart(2, "0")}E${String(1 + (ep % 10)).padStart(2, "0")}`, `${origin}/series/u/p/${i}.mp4`); }
+    return out.join("\n") + "\n";
+}

@@ -1494,6 +1494,7 @@
             }
             if (li < lists.length) { setTimeout(slice, 0); return; }
             prefolding = null;
+            buildIndex(m);
             TV.log("search ready: " + (lists[0].length + lists[1].length + lists[2].length) + " titles in " + (Date.now() - t0) + " ms");
         })();
     }
@@ -1501,10 +1502,61 @@
        #44 with 290,000 titles, and these forms are some 15 MB of it) */
     function unfold() {
         if (!merged) return;
-        prefolding = null;
+        prefolding = null; tri = null;
         [merged.live.chans, merged.movies.items, merged.series.items].forEach(function (l) {
             for (var i = 0; i < l.length; i++) if (l[i]._f) l[i]._f = l[i]._fn = l[i]._fo = undefined;
         });
+    }
+    /* A search index for big catalogs: for each title, the three-letter pieces of its searchable form (a "trigram",
+       hashed into 65,536 boxes), as lists of the titles that have it, in the catalog's order. A word of 3 letters or
+       more can only be in the titles of its pieces' lists: the search reads the shortest list instead of every title
+       (the list may hold false friends from the hashing: each one is checked on the title itself, as before, so the
+       results are exactly the same). Built in slices after the searchable forms; about 4 bytes per piece of a title
+       (~16 MB for 200,000), so not on a device with little memory (core.js TV.SMALL), which scans as before. */
+    var IXN = 65536, tri = null, noIndex = false;                      // tri: { m, lists: [{ arr, off, post }], done }
+    function triKey(f, i) { return (f.charCodeAt(i) * 961 + f.charCodeAt(i + 1) * 31 + f.charCodeAt(i + 2)) & 65535; }
+    function buildIndex(m) {
+        if (TV.SMALL || (tri && tri.m === m)) return;
+        var arrs = [m.live.chans, m.movies.items, m.series.items];
+        var me = tri = { m: m, lists: arrs.map(function (a) { return { arr: a, off: null, post: null }; }), done: false };
+        var stamp = new Int32Array(IXN);
+        var li = 0, i = 0, pass = 0, cnt = null, pos = null, mark = 0;
+        (function slice() {
+            if (tri !== me) return;                   // let go (unfold) or a new catalog
+            if (m !== merged) { tri = null; return; }
+            var end = Date.now() + 25;
+            while (li < arrs.length && Date.now() < end) {
+                var L = me.lists[li], a = arrs[li];
+                if (pass === 0 && i === 0) { cnt = new Int32Array(IXN + 1); stamp.fill(0); mark = 0; }
+                if (pass === 1 && i === 0) { var tot = 0; for (var k = 0; k < IXN; k++) { var c = cnt[k]; cnt[k] = tot; tot += c; } cnt[IXN] = tot; L.off = cnt.slice(); L.post = new Int32Array(tot); pos = cnt; stamp.fill(0); mark = 0; }
+                for (var n = 0; n < 150 && i < a.length; n++, i++) {
+                    var f = folded(a[i]), id = ++mark;
+                    for (var j = 0; j + 2 < f.length; j++) {
+                        var key = triKey(f, j);
+                        if (stamp[key] === id) continue;
+                        stamp[key] = id;
+                        if (pass === 0) cnt[key]++; else L.post[pos[key]++] = i;
+                    }
+                }
+                if (i >= a.length) { i = 0; if (pass === 0) pass = 1; else { pass = 0; li++; pos = cnt = null; } }
+            }
+            if (li < arrs.length) { setTimeout(slice, 0); return; }
+            me.done = true;
+            TV.log("search index: " + (arrs[0].length + arrs[1].length + arrs[2].length) + " titles");
+        })();
+    }
+    /* The shortest list of candidates for these words (ascending positions in arr), or null: no word of 3 letters */
+    function candidates(words, which) {
+        if (noIndex || !tri || !tri.done || tri.m !== merged) return null;
+        var L = tri.lists[which], best = -1, bl = 1e9;
+        for (var w = 0; w < words.length; w++) {
+            var f = words[w];
+            for (var j = 0; j + 2 < f.length; j++) {
+                var key = triKey(f, j), len = L.off[key + 1] - L.off[key];
+                if (len < bl) { bl = len; best = key; if (!len) return []; }
+            }
+        }
+        return best < 0 ? null : L.post.subarray(L.off[best], L.off[best + 1]);
     }
     function search(q, limit) {
         q = S.fold(q);
@@ -1515,22 +1567,29 @@
             for (var i = 0; i < words.length; i++) if (f.indexOf(words[i]) === -1) return false;
             return true;
         }
-        function scan(arr) {
-            var out = [];
-            for (var i = 0; i < arr.length && out.length < (limit || 40); i++) {
+        function scan(arr, which) {
+            var out = [], max = limit || 40, cand = candidates(words, which);
+            if (cand) {                                 // the index: only the titles that have the pieces of the words
+                for (var c = 0; c < cand.length && out.length < max; c++) {
+                    var y = arr[cand[c]];
+                    if (y && (adult || !catOf(y).adult) && match(y) && (!hid || !isHidden(y))) out.push(y);
+                }
+                return out;
+            }
+            for (var i = 0; i < arr.length && out.length < max; i++) {
                 var x = arr[i];
                 if ((adult || !catOf(x).adult) && match(x) && (!hid || !isHidden(x))) out.push(x);
             }
             return out;
         }
         var live = [], seen = {};
-        scan(merged.live.chans).forEach(function (c) { if (!seen[c.key]) { seen[c.key] = 1; live.push(c); } });
+        scan(merged.live.chans, 0).forEach(function (c) { if (!seen[c.key]) { seen[c.key] = 1; live.push(c); } });
         // your language first (then multi-language), the rest after, in the same order
         function mineFirst(list) {
             var rank = function (x) { var l = catOf(x).lang; return l === TV.lang ? 0 : (l === "multi" ? 1 : 2); };
             return list.map(function (x, i) { return [rank(x), i, x]; }).sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (r) { return r[2]; });
         }
-        return { live: live, movies: mineFirst(groupVersions(scan(merged.movies.items))), series: mineFirst(groupVersions(scan(merged.series.items))) };
+        return { live: live, movies: mineFirst(groupVersions(scan(merged.movies.items, 1))), series: mineFirst(groupVersions(scan(merged.series.items, 2))) };
     }
 
     /* Every channel whose variants' key is this name ("tf1"), all qualities and countries (voice: "mets TF1") */
@@ -1554,7 +1613,7 @@
             return "";
         },
         sources: sources, addSource: addSource, removeSource: removeSource, updateSource: updateSource, normServer: normServer, xtreamFromUrl: xtreamFromUrl,
-        loadSource: loadSource, finished: finished, start: start, refresh: refresh, prefold: prefold, big: function () { return Object.keys(cats).some(function (k) { return big(cats[k]); }); }, loadingOf: function (id) { return loading[id] || null; }, catalogOf: function (id) { return cats[id] || null; }, onChange: onChange, rebuild: rebuild, xAuth: xAuth, regroup: function () { groupCache = {}; },
+        loadSource: loadSource, finished: finished, start: start, refresh: refresh, prefold: prefold, searchOff: function (v) { noIndex = !!v; }, searchReady: function () { return !!(tri && tri.done) || !!TV.SMALL && !prefolding; }, big: function () { return Object.keys(cats).some(function (k) { return big(cats[k]); }); }, loadingOf: function (id) { return loading[id] || null; }, catalogOf: function (id) { return cats[id] || null; }, onChange: onChange, rebuild: rebuild, xAuth: xAuth, regroup: function () { groupCache = {}; },
         stillComing: function (id) { return !!behind[id]; },
         catalog: function () { return merged; },
         channelsIn: channelsIn, channelsNamed: channelsNamed, channel: channel, streamUrl: streamUrl, catOf: catOf, sourceOf: sourceOf,
