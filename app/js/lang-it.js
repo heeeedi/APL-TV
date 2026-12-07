@@ -555,6 +555,8 @@ window.TV_LANG_IT = {
     "Interface Sounds": "Suoni dell'interfaccia",
     "The sounds of APL Launcher when you move and press OK.": "I suoni di APL Launcher quando ti sposti e premi OK.",
     "Animations": "Animazioni",
+    "Search Suggestions": "Suggerimenti di ricerca",
+    "In Search, after each letter the cursor moves to the letter most titles continue with (any language). Off: it stays on the letter you typed.": "Nella ricerca, dopo ogni lettera il cursore passa alla lettera con cui continuano più titoli (in qualsiasi lingua). Disattivato: resta sulla lettera digitata.",
     "Off: everything appears at once.": "Disattivate: tutto appare subito.",
     "Time Format": "Formato ora",
     "Language": "Lingua",

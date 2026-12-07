@@ -57,9 +57,18 @@
     }
     function kbPress() {
         var k = kbKeys[kbIdx] && kbKeys[kbIdx].__k;
-        if (kbDel) { type("del"); return; }
+        if (kbDel) { type("del"); suggest(); return; }
         if (k === "layer") { kbLayer = kbLayer ? 0 : 1; kbIdx = 0; drawKb(); return; }
-        type(k);
+        type(k); suggest();
+    }
+    /* Search Suggestions (Settings): the cursor goes to the letter most titles continue with. Counted at once from the
+       titles found (D.nextChars, the index makes it quick), not after the pause of the search, so it never moves under
+       a finger that has already moved on. A letter that is not on the keyboard (another alphabet) leaves it where it is. */
+    function suggest() {
+        if (!TV.pref("searchSuggest") || !query.trim()) return;
+        var cnt = D.nextChars(query, 80), best = "", n = 0, c;
+        for (c in cnt) if (cnt[c] > n) { n = cnt[c]; best = c; }
+        for (var i = 0; best && i < kbKeys.length; i++) if (kbKeys[i].__k === best) { kbIdx = i; paintKb(); return; }
     }
     function kbGo(i) {
         i = Math.max(0, Math.min(kbKeys.length - 1, i));
