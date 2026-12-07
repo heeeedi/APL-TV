@@ -199,19 +199,29 @@ APL TV › Settings › Playlists › Add a Playlist › **From Your Phone**: sc
 
 ## Quick search and remote keys
 
-The magnifier left of the filters (Movies, Series, Live TV, Guide) opens the quick search; so does the **yellow** key of the remote (on Android also the search key), from any tab. Back returns to where you were.
+One key does the right search where you are: the **search key** (the yellow key of the remote, on Android also its search key) and the magnifier left of the filters (Movies, Series, Live TV, Guide).
 
-Every such function has a name, so any key can run any of them. On a Samsung with [Vetro](https://github.com/andrearicci93/vetro), its Remapper can turn a button into a key APL TV understands (for example yellow, or a colour key you do not use), and `TV.mapKey` gives that key the function you want. Vetro's documentation does not show a way to start an app with data, so `action=` below is for tools that can (APL Launcher, scripts):
+| Where you are | The search key opens |
+| --- | --- |
+| Movies, Series, Live TV, Guide | the quick search of that tab: the same one-row keyboard, its row only (Movies, Series or Channels) |
+| Home, Sports, Settings, any other tab | the main search, in its own tab (channels, movies, series) |
+| the Search tab | the TV's own keyboard (what OK held on the field does) |
+
+Back returns to where you were.
+
+Every such function has a name, so any key can run any of them:
 
 - Opened from outside, as the app control data (Samsung), launch parameter (LG) or Intent extra (Android) `action=<name>`, like `search=`, `tab=` or `channel=`.
 - In the page: `TV.action("<name>")`, the names in `TV.actions()`, and `TV.mapKey(<key code>, "<name>")` for a key of your own (`""` gives a key back, `null` the default again; OK, Back and the arrows cannot be remapped).
 
 | Name | Does |
 | --- | --- |
-| `search` | the quick search |
+| `search` | the search of the table above |
 | `last-channel` | plays the last channel |
 | `home` | the Home tab |
 | `tab:<id>` | a tab: `tab:live`, `tab:guide`, `tab:sports`, `tab:movies`, `tab:series`, `tab:search`, `tab:settings` |
+
+**Vetro** (Samsung): its Remapper turns a button into a key APL TV understands (a rule's actions are: open an app, press a key, screen off, nothing, MQTT), so make the button you want press a colour key, and `TV.mapKey` gives that key the function. A Remapper rule cannot start an app with data (it runs `app_launcher -s <app>` only), so `action=` is for tools that can: Vetro's `POST /exec` with `{"cmd": "..."}` runs a command on the TV, which could carry the data with `app_launcher`'s `__APP_SVC_OP_TYPE__ <operation> <key> <value>` arguments (not tried here).
 
 ## From the maker of APL Launcher
 

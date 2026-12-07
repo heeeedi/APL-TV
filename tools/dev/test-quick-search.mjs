@@ -69,10 +69,29 @@ await page.evaluate(() => { TV.mapKey(405, null); TV.mapKey(406, null); });
 await goTab("home");
 await key(405);
 let s = await state();
-check("Home: the yellow key opens the quick search", s.tab === "search", s);
-await key(405);
+check("Home: the search key opens the main search (its own tab)", s.tab === "search", s);
+await page.keyboard.type("dust"); await page.waitForTimeout(700);
+let rows = await page.evaluate(() => [...document.querySelectorAll("#v-search .row .row__title, #v-search .row__title")].map((e) => e.textContent));
+console.log("INFO  main search rows: " + JSON.stringify(rows));
+await key(405); await page.waitForTimeout(300);
+s = await page.evaluate(() => ({ tab: TV.shell.current(), sys: document.getElementById("v-search").classList.contains("is-sys"), focus: document.activeElement.id || document.activeElement.tagName }));
+check("in the Search tab the search key opens the TV's own keyboard", s.tab === "search" && s.sys && s.focus === "ime", s);
+await page.keyboard.press("Escape"); await page.waitForTimeout(400);
+await tap("Escape");
 s = await state();
-check("in the search itself the key does nothing more", s.tab === "search", s);
+check("Back from the search leaves it for Home", s.tab === "home", s);
+// the quick search of an area: its row only, a new area starts empty
+for (const [id, label] of [["movies", "Movies"], ["series", "Series"], ["live", "Channels"]]) {
+    await goTab(id); await key(405);
+    await page.keyboard.type("a"); await page.waitForTimeout(100); await page.keyboard.type("n"); await page.waitForTimeout(900);
+    const r = await page.evaluate(() => ({ tab: TV.shell.current(), scope: (document.querySelector(".search__scope") || {}).textContent || "", titles: [...document.querySelectorAll("#v-search .row")].map((e) => (e.querySelector(".row__title") || e.firstChild || {}).textContent || "?"), field: document.querySelector(".search__field").textContent }));
+    check(label + ": the search key opens its quick search, only its row, the area named in the field", r.tab === "search" && r.scope === label && r.titles.length === 1, r);
+    await tap("Escape");
+}
+await goTab("movies"); await key(405); await tap("Escape"); await key(405);
+await tap("Escape"); await goTab("home"); await key(405);
+s = await page.evaluate(() => ({ scope: (document.querySelector(".search__scope") || {}).textContent || "" }));
+check("the main search after a quick search has no area", s.scope === "", s);
 await tap("Escape"); await tap("Escape");
 s = await state();
 check("Back from a search opened on Home goes back to Home", s.tab === "home" || s.focus === "tabs", s);

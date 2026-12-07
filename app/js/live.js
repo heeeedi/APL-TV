@@ -469,7 +469,7 @@
             return false;
         },
         ok: function () {
-            if (zone === "chips" && lens) { TV.openSearch(); return; }
+            if (zone === "chips" && lens) { TV.action("search"); return; }
             if (zone === "chips" && cats[catIndex] && cats[catIndex].id === "pick") {
                 var cur = TV.pref("liveCat");
                 pickCategory(cur, function (c) {

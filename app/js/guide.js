@@ -228,7 +228,7 @@
             return false;
         },
         ok: function () {
-            if (zone === "cat") { if (lens) TV.openSearch(); else pickCategory(); return; }
+            if (zone === "cat") { if (lens) TV.action("search"); else pickCategory(); return; }
             var ch = chans[row], c = focusedCell(), p = c && c._p;
             if (!ch) return;
             if (!p || (p[0] <= Date.now() && p[1] > Date.now()) || p[4]) { playingId = ch.id; TV.live.play(ch, chans); return; }

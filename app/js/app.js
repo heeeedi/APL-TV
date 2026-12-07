@@ -143,9 +143,11 @@
 
     /* The quick search from any tab (the magnifier left of the filters, the yellow key of the remote): the Search tab with
        its one-row keyboard ready; Back returns to where you were. Only from a tab's own screen, never over a menu or a video. */
+    var AREA = { movies: "movies", series: "series", live: "live", guide: "live" };      // the tabs whose quick search is theirs alone
     TV.openSearch = function () {
         if (TV.topNav() !== screen || !current || current === "search" || !TABS.some(function (t) { return t.id === "search"; })) return false;
         var from = current;
+        if (TV.search && TV.search.scoped) TV.search.scoped(AREA[from] || "");
         TV.sound.select();
         go("search", true);
         searchFrom = from;
@@ -155,7 +157,9 @@
        comes as the app control / launch parameter action=<name> (see readRequest), or TV.action("<name>") in the page.
        Keys: the table below, with your own on top (TV.mapKey, kept): any key of the remote can run any function. */
     var ACTIONS = {
-        "search": function () { return TV.openSearch(); },                                  // the quick search, from any tab
+        // the search key: in Movies, Series, Live TV or the Guide the quick search of that tab; on any other tab the main search
+        // (its own tab); inside the Search tab the TV's own keyboard
+        "search": function () { return current === "search" ? !!(TV.search && TV.search.keyboard()) : TV.openSearch(); },
         "last-channel": function () { var ch = D.channel(TV.pref("lastChannel")); if (!ch) return false; TV.live.play(ch); return true; },
         "home": function () { go("home", true); return true; }
     };

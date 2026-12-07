@@ -251,7 +251,7 @@
                 return true;
             },
             ok: function () {
-                if (zone === "chips" && lens) { TV.openSearch(); return; }
+                if (zone === "chips" && lens) { TV.action("search"); return; }
                 if (zone === "chips" && chips[chipIndex] && chips[chipIndex].id === "sort") { clearTimeout(loadTimer); chooseSort(); return; }
                 if (zone === "chips" && chips[chipIndex] && chips[chipIndex].id === "genres") { clearTimeout(loadTimer); openGenres(); return; }
                 if (zone === "chips") { clearTimeout(loadTimer); lens = false; load(chips[chipIndex].id); if (grid.items.length) { zone = "grid"; grid.setActive(true); paintChips(); } return; }

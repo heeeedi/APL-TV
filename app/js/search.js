@@ -11,6 +11,7 @@
 
     var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data;
     var root, field, results, resIn, strips = [], zone = "kb", query = "", visible = false, first = "";
+    var scope = "";                 // "": the main search; "live", "movies", "series": the quick search of that tab (only its row)
     /* The one-row keyboard (a to z, left and right only). Up on a letter: the delete key floating above it. */
     var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbLayer = 0, sysKb = false;
     var LAYERS = [
@@ -99,7 +100,7 @@
             onCancel: function () { close(); query = before; drawField(); run(); paint(); } });
     }
     function drawField() {
-        field.innerHTML = TV.icon("search", 36) + "<span>" + (query ? "<bdi>" + esc(query) + "</bdi>" : "<span class='search__ph'>" + esc(T("Channels, movies, series")) + "</span>") + "<i class='caret'></i></span>";
+        field.innerHTML = TV.icon("search", 36) + (scope ? "<em class='search__scope'>" + esc(scope === "live" ? T("Channels") : scope === "movies" ? T("Movies") : T("Series")) + "</em>" : "") + "<span>" + (query ? "<bdi>" + esc(query) + "</bdi>" : "<span class='search__ph'>" + esc(scope ? "" : T("Channels, movies, series")) + "</span>") + "<i class='caret'></i></span>";
     }
     /* A real keyboard (PC, Bluetooth) types into the field too */
     function type(k) {
@@ -130,6 +131,7 @@
         }
         // Asked by voice for movies (or series, or channels): that row comes first
         var rows = [[T("Channels"), r.live, "channel", "live"], [T("Movies"), r.movies, "poster", "movies"], [T("Series"), r.series, "poster", "series"]];
+        if (scope) rows = rows.filter(function (x) { return x[3] === scope; });          // the quick search of a tab: its row only
         if (first) rows = rows.filter(function (x) { return x[3] === first; }).concat(rows.filter(function (x) { return x[3] !== first; }));
         rows.forEach(function (x) { add(x[0], x[1], x[2], x[3]); });
         if (!strips.length) resIn.innerHTML = "<div class='empty' style='top:110px'><div class='empty__text'>" + esc(T("No results for “{q}”", { q: query })) + "</div></div>";
@@ -156,6 +158,7 @@
         var lr = lastRemote;
         if (!lr || lr.my !== asked) return;
         ["movies", "series"].forEach(function (kind) {
+            if (scope && kind !== scope) return;
             var list = lr.list.filter(function (x) { return x.kind === kind; });
             if (!list.length) return;
             D.findTitles(kind, list).then(function (found) {
@@ -199,7 +202,7 @@
 
     var view = {
         show: function () { if (!root) build(); visible = true; TV.bg("", "dark"); paint(); if (D.prefold) D.prefold(); },
-        hide: function () { visible = false; TV.$("bg").classList.remove("is-dark"); document.body.classList.remove("in-results"); },
+        hide: function () { visible = false; scope = ""; TV.$("bg").classList.remove("is-dark"); document.body.classList.remove("in-results"); },
         enter: function () { zone = "kb"; kbDel = false; paint(); },
         blur: function () { paint(); },
         key: function (code) {
@@ -259,6 +262,7 @@
        with the asked kind first, the focus on the first result, ready to choose */
     function ask(q, kind) {
         if (!root) build();
+        scope = "";
         query = String(q || "").toLowerCase().slice(0, 60);
         first = kind || "";
         drawField();
@@ -270,5 +274,14 @@
 
     TV.views = TV.views || {};
     TV.views.search = view;
-    TV.search = { ask: ask };
+    /* The quick search of a tab (Movies, Series, Live TV, the Guide): the same search and keyboard, its row only; a new
+       area starts empty. The search key inside the Search tab: the TV's own keyboard (what OK held on the field does). */
+    function openScoped(area) {
+        if (!root) build();
+        if (area !== scope) { scope = area || ""; query = ""; }
+        drawField(); run();
+        zone = "kb"; kbDel = false;
+    }
+    function keyboard() { if (!visible || sysKb) return false; zone = "field"; tvKeyboard(); return true; }
+    TV.search = { ask: ask, scoped: openScoped, keyboard: keyboard };
 })(window);
