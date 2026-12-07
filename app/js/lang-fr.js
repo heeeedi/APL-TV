@@ -331,6 +331,7 @@ window.TV_LANG_FR = {
 
     /* Loading playlists */
     "My playlist": "Ma playlist",
+    "{host} cannot be reached. Check the address and your network.": "{host} est injoignable. Vérifiez l’adresse et votre réseau.",
     "The server refused this username or password.": "Le serveur refuse cet identifiant ou ce mot de passe.",
     "This subscription is {status} (end: {date}).": "Cet abonnement est {status} (fin : {date}).",
     "This subscription is {status}.": "Cet abonnement est {status}.",

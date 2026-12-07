@@ -224,6 +224,7 @@ window.TV_LANG_PL = {
 
     /* Loading playlists */
     "My playlist": "Moja playlista",
+    "{host} cannot be reached. Check the address and your network.": "Nie można połączyć się z {host}. Sprawdź adres i sieć.",
     "The server refused this username or password.": "Serwer odrzucił tę nazwę użytkownika lub hasło.",
     "This subscription is {status} (end: {date}).": "Stan subskrypcji: {status} (koniec: {date}).",
     "This subscription is {status}.": "Stan subskrypcji: {status}.",

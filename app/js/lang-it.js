@@ -214,6 +214,7 @@ window.TV_LANG_IT = {
     "Cancel": "Annulla",
     "OK": "OK",
     "My playlist": "La mia playlist",
+    "{host} cannot be reached. Check the address and your network.": "{host} non è raggiungibile. Controlla l’indirizzo e la rete.",
     "The server refused this username or password.": "Il server ha rifiutato questo nome utente o questa password.",
     "This subscription is {status} (end: {date}).": "Questo abbonamento è {status} (scadenza: {date}).",
     "This subscription is {status}.": "Questo abbonamento è {status}.",

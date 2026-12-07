@@ -358,6 +358,7 @@ window.TV_LANG_ES = {
 
     /* Loading playlists */
     "My playlist": "Mi lista IPTV",
+    "{host} cannot be reached. Check the address and your network.": "No se puede acceder a {host}. Compruebe la dirección y su red.",
     "The server refused this username or password.": "El servidor rechaza este usuario o esta contraseña.",
     "This subscription is {status} (end: {date}).": "Esta suscripción está {status} (fin: {date}).",
     "This subscription is {status}.": "Esta suscripción está {status}.",

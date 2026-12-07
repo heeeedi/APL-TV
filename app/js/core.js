@@ -398,7 +398,11 @@
             if (r.status >= 200 && r.status < 300 && r.text !== null) return r.text;
             if (r.status === 0 && proxy) {
                 TV.log("direct fetch refused, through the helper: " + url.split("?")[0]);
-                return viaHelper(url, opts);
+                return viaHelper(url, opts).catch(function (e) {
+                    // nothing answered, the helper neither: the server is the one that cannot be reached (not a word about a service the user never heard of)
+                    if (/^helper unavailable/.test(e.message)) { var er = new Error(T("{host} cannot be reached. Check the address and your network.", { host: url.split("/")[2] || url })); er.unreachable = true; throw er; }
+                    throw e;
+                });
             }
             if (refused(r.status, opts) && proxy) {
                 TV.log("refused by the server (" + r.status + "): asked again through the helper");

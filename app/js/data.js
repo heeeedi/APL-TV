@@ -489,7 +489,40 @@
         });
     }
     /* A catalog that came: kept, counted and saved */
-    function took(src, c) {
+    /* A portal or a media server gives its titles page by page: nothing to compare before they are all read. What came is
+       compared with what is kept, field by field (a fingerprint of the persisted fields, made in slices): the same
+       titles = the kept catalog stays (its objects, searchable forms and search index), nothing is merged nor saved
+       again but the date. A little work (a pass over the titles) for the 5,000-title-per-second merge and the three
+       writes it saves. */
+    function fingerprint(c) {
+        return new Promise(function (resolve) {
+            var a = 2166136261, b = 5381, n = 0, parts = [["live", c.live.cats, c.live.chans], ["movies", c.movies.cats, c.movies.items], ["series", c.series.cats, c.series.items]], pi = 0, i = 0, catsDone = false;
+            function mix(str) { for (var k = 0; k < str.length; k++) { var ch = str.charCodeAt(k); a = Math.imul(a ^ ch, 16777619); b = (Math.imul(b, 33) + ch) | 0; } }
+            (function slice() {
+                var end = Date.now() + 12;
+                while (pi < parts.length && Date.now() < end) {
+                    var P = parts[pi], F = FIELDS[P[0]];
+                    if (!catsDone) { P[1].forEach(function (ct) { mix(ct.id + "\t" + (ct.raw || ct.name) + "\n"); }); catsDone = true; mix(P[0] + "\n"); }
+                    for (var k = 0; k < 200 && i < P[2].length; k++, i++) {
+                        var x = P[2][i];
+                        for (var f = 0; f < F.length; f++) { var v = x[F[f]]; mix(v === undefined || v === null || v === "" ? "\t" : (typeof v === "object" ? JSON.stringify(v) : String(v)) + "\t"); }
+                        n++;
+                    }
+                    if (i >= P[2].length) { pi++; i = 0; catsDone = false; }
+                }
+                if (pi < parts.length) setTimeout(slice, 0); else resolve(n + ":" + (a >>> 0).toString(36) + (b >>> 0).toString(36) + "@" + TV.VERSION);
+            })();
+        });
+    }
+    function took(src, c, fpDone) {
+        if (!fpDone && !c.same && (src.type === "stalker" || (isMedia(src) && src.type !== "stremio" && src.type !== "free")) && !c.unfinished && !c.keptVod && !Object.keys(c.failed || {}).length) {
+            return fingerprint(c).then(function (fp) {
+                var pv = cats[src.id];
+                c.sig = fp;
+                if (pv && pv.sig === fp && !pv.unfinished && (pv.v || 1) === CATALOG_V && !loading[src.id]) { TV.log(src.name + ": the same titles as before, not merged again"); return took(src, { same: true, account: c.account }, true); }
+                return took(src, c, true);
+            });
+        }
         if (c.same && cats[src.id]) {
             var kept = cats[src.id];
             kept.at = Date.now();
@@ -598,7 +631,7 @@
             return saveHead();
         });
         function saveHead() {
-            var head = { id: id, v: c.v || 1, at: c.at, type: c.type, hash: c.hash || undefined, xh: c.xh || undefined, account: c.account || null, epgUrl: c.epgUrl || "", live: pack(c.live, "live", id), parts: 3, saved: saved };
+            var head = { id: id, v: c.v || 1, at: c.at, type: c.type, hash: c.hash || undefined, xh: c.xh || undefined, sig: c.sig || undefined, account: c.account || null, epgUrl: c.epgUrl || "", live: pack(c.live, "live", id), parts: 3, saved: saved };
             if (c.unfinished) head.unfinished = true;
             return TV.idb.set("cat:" + id, head).then(function (r) {
                 TV.log("catalog saved: channels " + (r !== false) + ", movies " + saved.movies + ", series " + saved.series + (vodKept ? " (as they were)" : "") + (c.unfinished ? ", unfinished" : ""));
@@ -621,7 +654,7 @@
 
     /* At start-up: what is saved shows at once, sources older than 6 hours are refreshed after */
     function start(progress) {
-        var list = sources();
+        var list = sources(), t0 = Date.now();
         return (TV.epg && TV.epg.prune ? TV.epg.prune() : Promise.resolve()).then(function () { return Promise.all(list.map(function (s) {
             return readCatalog(s.id).then(function (c) {
                 // a Stremio account gives no catalog (one saved by an earlier version of APL TV is left out)
@@ -638,6 +671,8 @@
                 sequence(partial, function (s) { return loadSource(s, function () {}).catch(function (e) { TV.log("background " + s.name + ": " + e.message); }); }).then(rebuild);
             }, 4000);
             rebuild();
+            // numbers from the device itself (they go in the log a report carries): what reading the saved catalog costs here
+            TV.log("catalog read: " + list.reduce(function (n, s) { return n + count(cats[s.id]); }, 0) + " titles in " + (Date.now() - t0) + " ms" + (global.performance && global.performance.memory ? ", heap " + Math.round(global.performance.memory.usedJSHeapSize / 1048576) + " MB" : ""));
             if (!missing.length) return;
             return sequence(missing, function (s) { return loadSource(s, progress, true).catch(function (e) { TV.log("load " + s.name + ": " + e.message); TV.toast(s.name + " : " + e.message, true); }); })
                 .then(rebuild);
@@ -1590,12 +1625,20 @@
        results are exactly the same). Built in slices after the searchable forms; about 4 bytes per piece of a title
        (~16 MB for 200,000), so not on a device with little memory (core.js TV.SMALL), which scans as before. */
     var IXN = 65536, IX_MAX = 250000, tri = null, noIndex = false;                      // tri: { m, lists: [{ arr, off, post }], done }
+    function sameTitles(a, b) {
+        if (a.length !== b.length) return false;
+        for (var i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+        return true;
+    }
     function triKey(f, i) { return (f.charCodeAt(i) * 961 + f.charCodeAt(i + 1) * 31 + f.charCodeAt(i + 2)) & 65535; }
     function buildIndex(m) {
         if (TV.SMALL || (tri && tri.m === m)) return;
         var arrs = [m.live.chans, m.movies.items, m.series.items];
         // memory on a TV: the searchable forms were already ~15 MB at the 290,000 titles of crash report #44, the index would add as much
         if (arrs[0].length + arrs[1].length + arrs[2].length > IX_MAX) return;
+        // the movies and the series of a catalog that was replaced only where it changed: the list of titles is the same
+        // ones in the same order, so its index is too (the channels are made again: a name you gave one changes its form)
+        var prev = tri && tri.done ? tri : null;
         var me = tri = { m: m, lists: arrs.map(function (a) { return { arr: a, off: null, post: null }; }), done: false };
         var stamp = new Int32Array(IXN);
         var li = 0, i = 0, pass = 0, cnt = null, pos = null, mark = 0;
@@ -1605,6 +1648,7 @@
             var end = Date.now() + 25;
             while (li < arrs.length && Date.now() < end) {
                 var L = me.lists[li], a = arrs[li];
+                if (pass === 0 && i === 0 && li > 0 && prev && sameTitles(prev.lists[li].arr, a)) { L.off = prev.lists[li].off; L.post = prev.lists[li].post; li++; continue; }
                 if (pass === 0 && i === 0) { cnt = new Int32Array(IXN + 1); stamp.fill(0); mark = 0; }
                 if (pass === 1 && i === 0) { var tot = 0; for (var k = 0; k < IXN; k++) { var c = cnt[k]; cnt[k] = tot; tot += c; } cnt[IXN] = tot; L.off = cnt.slice(); L.post = new Int32Array(tot); pos = cnt; stamp.fill(0); mark = 0; }
                 for (var n = 0; n < 150 && i < a.length; n++, i++) {
@@ -1619,7 +1663,7 @@
                 if (i >= a.length) { i = 0; if (pass === 0) pass = 1; else { pass = 0; li++; pos = cnt = null; } }
             }
             if (li < arrs.length) { setTimeout(slice, 0); return; }
-            me.done = true;
+            me.done = true; prev = null;
             TV.log("search index: " + (arrs[0].length + arrs[1].length + arrs[2].length) + " titles");
         })();
     }
@@ -1712,7 +1756,7 @@
             return "";
         },
         sources: sources, addSource: addSource, removeSource: removeSource, updateSource: updateSource, normServer: normServer, xtreamFromUrl: xtreamFromUrl,
-        loadSource: loadSource, finished: finished, start: start, refresh: refresh, prefold: prefold, nextChars: nextChars, searchOff: function (v) { noIndex = !!v; }, searchReady: function () { return !!(tri && tri.done && tri.m === merged) || !!TV.SMALL && !prefolding; }, big: function () { return Object.keys(cats).some(function (k) { return big(cats[k]); }); }, loadingOf: function (id) { return loading[id] || null; }, catalogOf: function (id) { return cats[id] || null; }, onChange: onChange, rebuild: rebuild, xAuth: xAuth, regroup: function () { groupCache = {}; },
+        loadSource: loadSource, took: took, finished: finished, start: start, refresh: refresh, prefold: prefold, nextChars: nextChars, searchOff: function (v) { noIndex = !!v; }, searchReady: function () { return !!(tri && tri.done && tri.m === merged) || !!TV.SMALL && !prefolding; }, big: function () { return Object.keys(cats).some(function (k) { return big(cats[k]); }); }, loadingOf: function (id) { return loading[id] || null; }, catalogOf: function (id) { return cats[id] || null; }, onChange: onChange, rebuild: rebuild, xAuth: xAuth, regroup: function () { groupCache = {}; },
         stillComing: function (id) { return !!behind[id]; },
         catalog: function () { return merged; },
         channelsIn: channelsIn, channelsNamed: channelsNamed, channel: channel, streamUrl: streamUrl, catOf: catOf, sourceOf: sourceOf,

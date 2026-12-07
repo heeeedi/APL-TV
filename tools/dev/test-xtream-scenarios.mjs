@@ -36,10 +36,11 @@ async function refresh(user) {
     if (user) await page.evaluate((u) => TV.data.updateSource("demo", { user: u }), user);
     await refs();
     const r = await page.evaluate(async () => { window.__toasts = []; window.__block = 0; const a = performance.now(); let err = ""; try { await TV.data.refresh(); } catch (e) { err = e.message; } return { ms: performance.now() - a, err }; });
+    const ix = await page.evaluate(async () => { const a = performance.now(); TV.data.prefold(); while (!TV.data.searchReady() && performance.now() - a < 120000) await new Promise((r) => setTimeout(r, 20)); return performance.now() - a; });
     const s = await snap();
-    return { ...r, ...s, logs: logs.slice(), same: await reused(), unchanged: ["live", "movies", "series"].filter((k) => logs.some((l) => l.includes(": " + k + " unchanged"))) };
+    return { ...r, ...s, indexMs: ix, logs: logs.slice(), same: await reused(), unchanged: ["live", "movies", "series"].filter((k) => logs.some((l) => l.includes(": " + k + " unchanged"))) };
 }
-const detail = (r) => `${sec(r.ms)}, page stood still at most ${Math.round(r.block)} ms, titles ${r.live}+${r.movies}+${r.series}, lists left alone: [${r.unchanged.join(", ")}]${r.err ? ", error: " + r.err : ""}${r.error ? ", source error: " + r.error : ""}${r.toasts.length ? ", toast: " + r.toasts.join(" | ").slice(0, 120) : ""}`;
+const detail = (r) => `${sec(r.ms)}, search ready ${Math.round(r.indexMs)} ms later, page stood still at most ${Math.round(r.block)} ms, titles ${r.live}+${r.movies}+${r.series}, lists left alone: [${r.unchanged.join(", ")}]${r.err ? ", error: " + r.err : ""}${r.error ? ", source error: " + r.error : ""}${r.toasts.length ? ", toast: " + r.toasts.join(" | ").slice(0, 120) : ""}`;
 
 // ---------- 0. the first start: no catalog yet, over the provider's network ----------
 say(`the provider's network: ${profile}, ${size} titles, CPU ${slow}x slower`);
@@ -80,8 +81,10 @@ check("unchanged: all three lists left alone, the same title objects, search ind
 r = await refresh("demo-live");
 row("INFO", "one more channel", detail(r));
 check("channels changed: movies and series left alone and reused", r.unchanged.join() === "movies,series" && r.same.movies && r.same.series && !r.same.live === false || (r.unchanged.join() === "movies,series" && r.same.movies && r.same.series), r);
+const liveIx = r.indexMs;
 r = await refresh("demo-live-movies");
 row("INFO", "one more movie", detail(r));
+check("the search index of the lists that did not change is kept (made again only for the changed one)", liveIx < r.indexMs * 0.6, { channelsChanged: liveIx, moviesChanged: r.indexMs });
 check("movies changed: channels and series left alone", r.unchanged.join() === "live,series" && r.same.live && r.same.series, r);
 r = await refresh("demo-live-movies-series");
 row("INFO", "one more series", detail(r));
