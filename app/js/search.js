@@ -41,6 +41,7 @@
             var d = el("div", "kb1__key " + x.c, x.t); d.__k = x.k; row.appendChild(d); return d;
         });
         if (kbIdx >= kbKeys.length) kbIdx = kbKeys.length - 1;
+        if (!kbIdx) kbIdx = 2;                                  // the first letter, not 123
         kb.appendChild(del); kb.appendChild(row);
         kb.__del = del;
         paintKb();
@@ -177,7 +178,7 @@
         root.classList.toggle("is-results", si >= 0);
         paintKb();
         document.body.classList.toggle("in-results", si >= 0 && visible);
-        var y = 110;                      // the results start under the keyboard
+        var y = 150;                      // the results start under the keyboard
         if (si >= 0) y = 170 - 290 - (strips[si].root.offsetTop - strips[0].root.offsetTop);
         resIn.style.transform = "translateY(" + y + "px)";
     }
