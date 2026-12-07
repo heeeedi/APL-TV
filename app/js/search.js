@@ -12,7 +12,7 @@
     var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data;
     var root, field, results, resIn, strips = [], zone = "kb", query = "", visible = false, first = "";
     /* The one-row keyboard (a to z, left and right only). Up on a letter: the delete key floating above it. */
-    var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbLayer = 0;
+    var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbLayer = 0, sysKb = false;
     var LAYERS = [
         "abcdefghijklmnopqrstuvwxyz".split(""),
         "0123456789äöüßéèêàçñ".split("")
@@ -48,7 +48,7 @@
     }
     function paintKb() {
         if (!kb || !kbKeys.length) return;
-        var on = zone === "kb" && TV.shell.focusOn() === "view";
+        var on = zone === "kb" && !sysKb && TV.shell.focusOn() === "view";
         kbKeys.forEach(function (d, i) { d.classList.toggle("is-on", on && i === kbIdx && !kbDel); });
         var k = kbKeys[kbIdx], del = kb.__del;
         del.classList.toggle("is-on", on && kbDel);
@@ -77,7 +77,11 @@
     }
     /* The TV's own keyboard (Gboard, Samsung's, LG's): what you type there searches as you type */
     function tvKeyboard() {
+        if (sysKb) return;
         var before = query;
+        /* One keyboard at a time: while the TV's own is open, the keys of the page are off (nothing is typed twice) */
+        sysKb = true; root.classList.add("is-sys"); paintKb();
+        var close = function () { sysKb = false; root.classList.remove("is-sys"); zone = "kb"; kbDel = false; paintKb(); };
         TV.editText({ value: query,
             onInput: function (v) { query = String(v || "").slice(0, 60); drawField(); runSoon(); },
             // done: straight into the results
@@ -85,13 +89,14 @@
                keyboard's area stayed black a moment after OK while the same results were made a second time); else
                once the keyboard has gone */
             onDone: function (v) {
+                close();
                 query = String(v || "").slice(0, 60); drawField();
                 var into = function () { if (strips.length) zone = 0; paint(); };
                 runSoon.cancel();
                 if (ranFor === query) { into(); return; }
                 setTimeout(function () { run(); into(); }, 60);
             },
-            onCancel: function () { query = before; drawField(); run(); paint(); } });
+            onCancel: function () { close(); query = before; drawField(); run(); paint(); } });
     }
     function drawField() {
         field.innerHTML = TV.icon("search", 36) + "<span>" + (query ? "<bdi>" + esc(query) + "</bdi>" : "<span class='search__ph'>" + esc(T("Channels, movies, series")) + "</span>") + "<i class='caret'></i></span>";
@@ -199,6 +204,7 @@
         blur: function () { paint(); },
         key: function (code) {
             var K = TV.KEY;
+            if (sysKb) return true;                                   // the TV's own keyboard has the keys
             if (code >= 65 && code <= 90) { type(String.fromCharCode(code + 32)); return true; }          // a real keyboard (PC, Bluetooth)
             if (code >= 48 && code <= 57) { type(String.fromCharCode(code)); return true; }
             if (code === 32) { type("space"); return true; }
@@ -227,6 +233,7 @@
             return false;
         },
         ok: function () {
+            if (sysKb) return;
             // the TV's own keyboard stays closed: OK on the field goes to the keys (it opens only when OK is held, see longOk)
             if (zone === "field") { zone = "kb"; kbDel = false; TV.sound.tick(); paint(); return; }
             if (zone === "kb") { kbPress(); return; }
