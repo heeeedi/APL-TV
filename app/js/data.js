@@ -81,6 +81,27 @@
         // the full lists of a big account (100,000 movies) can take minutes to arrive on a TV
         return TV.fetchJSON(u, { provider: true, timeout: !action ? 20000 : /_streams$|^get_series$/.test(action) ? 240000 : 90000 });
     }
+    /* The same call, as text (a big list is hashed before it is read as JSON) */
+    function xRaw(src, action) {
+        var u = src.server + "/player_api.php?username=" + encodeURIComponent(src.user) + "&password=" + encodeURIComponent(src.pass) + "&action=" + action;
+        return TV.fetchText(u, { provider: true, timeout: /_streams$|^get_series$/.test(action) ? 240000 : 90000 });
+    }
+    function xJson(t) { try { return JSON.parse(t); } catch (e) { var er = new Error("bad JSON"); er.body = String(t).slice(0, 200); throw er; } }
+    /* A category list and a stream list of the account (live, movies or series): the fingerprint of both texts is kept
+       with the catalog (xh). The same fingerprint as at the last refresh (same APL TV version): { same: true }, the list
+       is not read, mapped nor merged again; else [categories, streams] as before. */
+    function xPair(src, key, a, b, px, out) {
+        return Promise.all([xRaw(src, a), xRaw(src, b)]).then(function (t) {
+            return Promise.all([hashText(t[0]), hashText(t[1])]).then(function (h) {
+                var fp = h[0] + "/" + h[1];
+                out.xh[key] = fp;
+                if (px && px[key] === fp) { TV.log(src.name + ": " + key + " unchanged, not read again"); return { same: true }; }
+                var pc = cats[src.id];
+                if (key !== "live" && pc && big(pc)) unfold();               // ~15 MB less while the new list is read
+                return [xJson(t[0]), xJson(t[1])];
+            });
+        });
+    }
     function xAuth(src) {
         return xApi(src, "").then(function (j) {
             var ui = j && j.user_info;
@@ -108,15 +129,19 @@
        stay. Reading 100,000 movies again while the old ones are still in memory is what Android stopped the page for. */
     function loadXtream(src, progress, liveOnly) {
         var prevC = cats[src.id], keepVod = !!(liveOnly && prevC && prevC.movies && prevC.series && (prevC.movies.items.length || prevC.series.items.length));
-        var out = { id: src.id, v: CATALOG_V, at: Date.now(), type: "xtream", live: { cats: [], chans: [] }, movies: { cats: [], items: [] }, series: { cats: [], items: [] }, failed: {} };
+        var out = { id: src.id, v: CATALOG_V, at: Date.now(), type: "xtream", live: { cats: [], chans: [] }, movies: { cats: [], items: [] }, series: { cats: [], items: [] }, failed: {}, xh: { ver: TV.VERSION } };
+        // what the last refresh of this account saw: usable only for the same version of APL TV, a finished catalog
+        var px = prevC && prevC.xh && prevC.xh.ver === TV.VERSION && (prevC.v || 1) === CATALOG_V && !prevC.unfinished ? prevC.xh : null, same = {};
+        if (keepVod && px) { out.xh.movies = px.movies; out.xh.series = px.series; }          // not asked this time: as they were
         function lists(what) {
             return function (r) {
+                if (r.same) return r;
                 if (!Array.isArray(r[1])) throw new Error(r[1] && r[1].error ? String(r[1].error) : T("no list"));
                 if (!Array.isArray(r[0])) r[0] = [];
                 return r;
             };
         }
-        function lost(what) { return function (e) { TV.log(what + ": " + e.message); out.failed[what] = e.message; return [[], []]; }; }
+        function lost(what) { return function (e) { TV.log(what + ": " + e.message); out.failed[what] = e.message; delete out.xh[what]; return [[], []]; }; }
         progress(T("Connecting to {name}…", { name: src.name }));
         return xAuth(src).then(function (auth) {
             out.account = { exp: auth.user_info.exp_date ? auth.user_info.exp_date * 1000 : 0, max: auth.user_info.max_connections, formats: auth.user_info.allowed_output_formats || [] };
@@ -124,8 +149,9 @@
             var si = auth.server_info || {}, m = /^(\d{4})-(\d\d)-(\d\d)[ T](\d\d):(\d\d)/.exec(si.time_now || "");
             if (m && si.timestamp_now) out.account.tzOff = Math.round((Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]) - si.timestamp_now * 1000) / 900000) * 900000;
             progress(T("Loading channels…"));
-            return Promise.all([xApi(src, "get_live_categories"), xApi(src, "get_live_streams")]);
+            return xPair(src, "live", "get_live_categories", "get_live_streams", px, out);
         }).then(function (r) {
+          if (r.same) { out.live = prevC.live; same.live = true; } else {
             out.live.cats = catList(r[0], src.id, "live");
             var num = 0;
             (r[1] || []).forEach(function (c) {
@@ -137,11 +163,13 @@
                     logo: c.stream_icon || "", cat: src.id + ":" + c.category_id, epg: c.epg_channel_id || "", arch: parseInt(c.tv_archive, 10) ? (parseInt(c.tv_archive_duration, 10) || 1) : 0
                 });
             });
-            if (keepVod) { out.keptVod = true; TV.log("refresh of " + src.name + ": its channels only (" + (TV.SMALL ? "little memory" : "a big playlist, its movies once a day") + "), its movies and series stay"); return null; }
+          }
+            if (keepVod) { same.movies = same.series = true; out.keptVod = true; TV.log("refresh of " + src.name + ": its channels only (" + (TV.SMALL ? "little memory" : "a big playlist, its movies once a day") + "), its movies and series stay"); return null; }
             progress(T("Loading movies…"));
-            return Promise.all([xApi(src, "get_vod_categories"), xApi(src, "get_vod_streams")]).then(lists("movies")).catch(lost("movies"));
+            return xPair(src, "movies", "get_vod_categories", "get_vod_streams", px, out).then(lists("movies")).catch(lost("movies"));
         }).then(function (r) {
             if (!r) return null;
+          if (r.same) { out.movies = prevC.movies; same.movies = true; } else {
             out.movies.cats = catList(r[0], src.id, "movie");
             (r[1] || []).forEach(function (m) {
                 if (!m || S.isSeparator(m.name)) return;
@@ -153,10 +181,12 @@
                     poster: m.stream_icon || "", cat: src.id + ":" + m.category_id, rating: parseFloat(m.rating) || 0, added: parseInt(m.added, 10) || 0, ext: m.container_extension || "mp4"
                 });
             });
+          }
             progress(T("Loading series…"));
-            return Promise.all([xApi(src, "get_series_categories"), xApi(src, "get_series")]).then(lists("series")).catch(lost("series"));
+            return xPair(src, "series", "get_series_categories", "get_series", px, out).then(lists("series")).catch(lost("series"));
         }).then(function (r) {
-            if (!r) return out;
+            if (!r) return same.live ? { same: true, account: out.account } : out;                      // its channels only
+          if (r.same) { out.series = prevC.series; same.series = true; } else {
             out.series.cats = catList(r[0], src.id, "series");
             (r[1] || []).forEach(function (s) {
                 if (!s || S.isSeparator(s.name)) return;
@@ -168,6 +198,10 @@
                     backdrop: (s.backdrop_path && s.backdrop_path[0]) || undefined
                 });
             });
+          }
+            // nothing changed: only the date of the check; movies and series as they were: only the channels are saved again
+            if (same.live && same.movies && same.series) return { same: true, account: out.account };
+            if (same.movies && same.series) out.keptVod = true;
             return out;
         });
     }
@@ -457,7 +491,8 @@
         if (c.same && cats[src.id]) {
             var kept = cats[src.id];
             kept.at = Date.now();
-            updateSource(src.id, { error: "", at: kept.at });
+            if (c.account) kept.account = c.account;                    // the subscription's date may have moved
+            updateSource(src.id, { error: "", at: kept.at, account: kept.account || null });
             return saveCatalog(kept, true).then(function () { return kept; });
         }
         catChanges++;
@@ -560,7 +595,7 @@
             return saveHead();
         });
         function saveHead() {
-            var head = { id: id, v: c.v || 1, at: c.at, type: c.type, hash: c.hash || undefined, account: c.account || null, epgUrl: c.epgUrl || "", live: pack(c.live, "live", id), parts: 3, saved: saved };
+            var head = { id: id, v: c.v || 1, at: c.at, type: c.type, hash: c.hash || undefined, xh: c.xh || undefined, account: c.account || null, epgUrl: c.epgUrl || "", live: pack(c.live, "live", id), parts: 3, saved: saved };
             if (c.unfinished) head.unfinished = true;
             return TV.idb.set("cat:" + id, head).then(function (r) {
                 TV.log("catalog saved: channels " + (r !== false) + ", movies " + saved.movies + ", series " + saved.series + (vodKept ? " (as they were)" : "") + (c.unfinished ? ", unfinished" : ""));
@@ -650,7 +685,7 @@
         return sequence(list, function (s) {
             var only = typeof liveOnly === "function" ? liveOnly(s) : liveOnly, watch = !only && big(cats[s.id]);
             if (watch) TV.save("bigRefresh", { id: s.id, at: Date.now() });       // still there at the next start: it closed APL TV
-            if (watch && s.type !== "m3u") unfold();                    // ~15 MB less at the refresh's peak; made again when Search opens (an M3U list does it once it knows the list changed)
+            if (watch && s.type !== "m3u" && s.type !== "xtream") unfold();                    // ~15 MB less at the refresh's peak; made again when Search opens (an M3U list does it once it knows the list changed)
             return loadSource(s, progress || function () {}, false, only).then(function () { if (watch) TV.drop("bigRefresh"); }, function (e) { if (watch) TV.drop("bigRefresh"); TV.log("refresh " + s.name + ": " + e.message); });
         }).then(function () {
             if (catChanges !== changesBefore) rebuild();                 // a list that did not change leaves the merged catalog (and the search index) as it is

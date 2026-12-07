@@ -85,3 +85,29 @@ export function bigPlaylist(origin, n) {
     for (let i = 0; i < eps; i++) { const sh = i % shows, ep = Math.floor(i / shows), nm = `${W1[sh % W1.length]} ${W2[(sh * 7) % W2.length]} ${pick(W3)} ${Math.floor(sh / 50)}`; out.push(`#EXTINF:-1 group-title="Series | Category ${sh % cats}",${nm} S${String(1 + Math.floor(ep / 10)).padStart(2, "0")}E${String(1 + (ep % 10)).padStart(2, "0")}`, `${origin}/series/u/p/${i}.mp4`); }
     return out.join("\n") + "\n";
 }
+
+/* The same big catalog as an Xtream account (player_api.php), for the refresh tests: /xt/<n>/player_api.php.
+   The user name says what is different from the plain account: "demo-live", "demo-live-movies"... add one title to each list named. */
+const xcache = new Map();
+export function xtream(n, user, action) {
+    const edits = new Set(String(user).split("-").slice(1));
+    const key = n + ":" + [...edits].sort().join(",");
+    let d = xcache.get(key);
+    if (!d) {
+        const mk = (seed) => { const r = rng(seed); return [r, (a) => a[Math.floor(r() * a.length)]]; };          // a generator of its own for each list: a title added to one leaves the others as they were
+        const [rl, pl] = mk(11), [rm, pm] = mk(22), [rs, ps] = mk(33);
+        const live = Math.round(n * 0.01) + (edits.has("live") ? 1 : 0), movies = Math.round(n * 0.6) + (edits.has("movies") ? 1 : 0), shows = Math.max(1, Math.round((n - live - movies) / 20)) + (edits.has("series") ? 1 : 0);
+        const cat = (p, k) => Array.from({ length: k }, (_, i) => ({ category_id: String(i + 1), category_name: `${p} ${i + 1}`, parent_id: 0 }));
+        d = {
+            get_live_categories: cat("Live | Group", 12),
+            get_live_streams: Array.from({ length: live }, (_, i) => ({ num: i + 1, name: `${pl(W1)} ${pl(W2)} ${pl(["TV", "News", "Sport", "Kids"])} ${i % 97}`, stream_id: 100000 + i, stream_icon: "", epg_channel_id: "", category_id: String(i % 12 + 1), tv_archive: 0 })),
+            get_vod_categories: cat("Movies | Category", 40),
+            get_vod_streams: Array.from({ length: movies }, (_, i) => ({ num: i + 1, name: `${pm(W1)} ${pm(W2)}${rm() < 0.5 ? " " + pm(W3) : ""} (${1980 + Math.floor(rm() * 45)})`, stream_id: 200000 + i, stream_icon: "", rating: String((rm() * 10).toFixed(1)), added: String(1600000000 + i * 60), category_id: String(i % 40 + 1), container_extension: "mp4" })),
+            get_series_categories: cat("Series | Category", 40),
+            get_series: Array.from({ length: shows }, (_, i) => ({ num: i + 1, name: `${W1[i % W1.length]} ${W2[(i * 7) % W2.length]} ${ps(W3)} ${Math.floor(i / 50)}`, series_id: 900000 + i, cover: "", rating: String((rs() * 10).toFixed(1)), last_modified: String(1600000000 + i * 60), category_id: String(i % 40 + 1), releaseDate: String(1990 + Math.floor(rs() * 34)) + "-01-01" })),
+        };
+        xcache.clear(); xcache.set(key, d);
+    }
+    if (!action) return { user_info: { auth: 1, status: "Active", exp_date: String(Math.floor(Date.now() / 1000) + 86400 * 90), max_connections: "2", allowed_output_formats: ["m3u8", "ts"] }, server_info: { time_now: new Date().toISOString().slice(0, 19).replace("T", " "), timestamp_now: Math.floor(Date.now() / 1000) } };
+    return d[action] || [];
+}

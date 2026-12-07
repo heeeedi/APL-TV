@@ -42,7 +42,7 @@ export function start({ port = 5173, quiet = false } = {}) {
     const server = http.createServer((req, res) => {
         const url = new URL(req.url, "http://x");
         const origin = `http://${req.headers.host}`;
-        let p = decodeURIComponent(url.pathname);
+        let p = decodeURIComponent(url.pathname), m;
         const headers = { "Cache-Control": "no-store", "Access-Control-Allow-Origin": "*" };
 
         if (p === "/__dev/events") {
@@ -50,13 +50,13 @@ export function start({ port = 5173, quiet = false } = {}) {
             res.write(": hi\n\n"); clients.add(res); req.on("close", () => clients.delete(res)); return;
         }
         if (p === "/__dev/harness.js") { res.writeHead(200, { ...headers, "Content-Type": TYPES[".js"] }); res.end(fs.readFileSync(path.join(HERE, "harness.js"))); return; }
+        if ((m = p.match(/^\/xt\/(\d+)\/player_api\.php$/))) { res.writeHead(200, { ...headers, "Content-Type": "application/json" }); res.end(JSON.stringify(demo.xtream(parseInt(m[1], 10), url.searchParams.get("username") || "", url.searchParams.get("action") || ""))); return; }
         if (p === "/demo/playlist.m3u" && url.searchParams.get("n")) { res.writeHead(200, { ...headers, "Content-Type": "audio/x-mpegurl" }); res.end(demo.bigPlaylist(origin, parseInt(url.searchParams.get("n"), 10))); return; }
         if (p === "/demo/playlist.m3u") { res.writeHead(200, { ...headers, "Content-Type": "audio/x-mpegurl" }); res.end(demo.playlist(origin)); return; }
-        let m;
         if ((m = p.match(/^\/demo\/img\/poster\/(.+)\.svg$/))) { res.writeHead(200, { ...headers, "Content-Type": TYPES[".svg"] }); res.end(demo.poster(m[1])); return; }
         if ((m = p.match(/^\/demo\/img\/logo\/(.+)\.svg$/))) { res.writeHead(200, { ...headers, "Content-Type": TYPES[".svg"] }); res.end(demo.logo(m[1])); return; }
         // every stream address (live, movie, series) plays the test picture
-        if (/^\/(demo\/stream|movie|series)\//.test(p)) { if (fs.existsSync(VIDEO)) return file(req, res, VIDEO, headers); res.writeHead(404, headers); res.end("no ffmpeg: no test video"); return; }
+        if (/^\/(demo\/stream|movie|series|live)\//.test(p)) { if (fs.existsSync(VIDEO)) return file(req, res, VIDEO, headers); res.writeHead(404, headers); res.end("no ffmpeg: no test video"); return; }
 
         // the two personal files (keys, dev log) are not tracked by git: empty here, no 404 in the console
         if (/^\/js\/(keys|dev)\.local\.js$/.test(p) && !fs.existsSync(path.join(APP, p))) { res.writeHead(200, { ...headers, "Content-Type": TYPES[".js"] }); res.end(""); return; }
