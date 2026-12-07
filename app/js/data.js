@@ -306,9 +306,36 @@
         });
     }
 
+    /* A fingerprint of a text, made a slice at a time (a TV's keys and picture go on while it runs): the length and two
+       32-bit sums over every character. The same list from the provider gives the same one. */
+    function hashText(text) {
+        return new Promise(function (resolve) {
+            var n = text.length, i = 0, a = 2166136261, b = 5381;
+            (function step() {
+                var stop = Math.min(n, i + 262144);
+                for (; i < stop; i++) { var c = text.charCodeAt(i); a = Math.imul(a ^ c, 16777619); b = (Math.imul(b, 33) + c) | 0; }
+                if (i < n) setTimeout(step, 0); else resolve(n + ":" + (a >>> 0).toString(36) + (b >>> 0).toString(36));
+            })();
+        });
+    }
+    /* The playlist from the provider is the same as the one kept (same fingerprint, same version of APL TV, which reads
+       it): nothing is read, merged nor saved again, only the date of the last check. The pictures of the catalog stay as
+       they are, the searchable forms and the search index with them. A list that changed is read as before. */
+    var catChanges = 0;                          // how many catalogs were really replaced (a refresh merges only then)
     function loadM3U(src, progress) {
         progress(T("Downloading {name}…", { name: src.name }));
-        return TV.fetchText(src.url, { provider: true, timeout: 180000 }).then(function (text) { return parseM3U(text, src, progress); });
+        return TV.fetchText(src.url, { provider: true, timeout: 180000 }).then(function (text) {
+            var prev = cats[src.id];
+            return hashText(text).then(function (h) {
+                h += "@" + TV.VERSION;
+                if (prev && prev.hash === h && prev.type === "m3u" && (prev.v || 1) === CATALOG_V && !prev.unfinished && prev.movies && prev.series) {
+                    TV.log("playlist " + src.name + ": unchanged, not read again");
+                    return { same: true };
+                }
+                if (prev && big(prev)) unfold();         // ~15 MB less while the new list is read
+                return parseM3U(text, src, progress).then(function (c) { c.hash = h; return c; });
+            });
+        });
     }
 
     /* ---------- the merged catalog ---------- */
@@ -427,6 +454,13 @@
     }
     /* A catalog that came: kept, counted and saved */
     function took(src, c) {
+        if (c.same && cats[src.id]) {
+            var kept = cats[src.id];
+            kept.at = Date.now();
+            updateSource(src.id, { error: "", at: kept.at });
+            return saveCatalog(kept, true).then(function () { return kept; });
+        }
+        catChanges++;
         /* The movies or the series did not come (the provider too slow, an error): the ones from before stay,
            instead of an empty Movies tab until the next refresh, and APL TV asks again in 10 minutes. */
         var prev = cats[src.id], failed = c.failed || {}, missed = [];
@@ -526,7 +560,7 @@
             return saveHead();
         });
         function saveHead() {
-            var head = { id: id, v: c.v || 1, at: c.at, type: c.type, account: c.account || null, epgUrl: c.epgUrl || "", live: pack(c.live, "live", id), parts: 3, saved: saved };
+            var head = { id: id, v: c.v || 1, at: c.at, type: c.type, hash: c.hash || undefined, account: c.account || null, epgUrl: c.epgUrl || "", live: pack(c.live, "live", id), parts: 3, saved: saved };
             if (c.unfinished) head.unfinished = true;
             return TV.idb.set("cat:" + id, head).then(function (r) {
                 TV.log("catalog saved: channels " + (r !== false) + ", movies " + saved.movies + ", series " + saved.series + (vodKept ? " (as they were)" : "") + (c.unfinished ? ", unfinished" : ""));
@@ -612,12 +646,16 @@
     }
     function refresh(list, progress, liveOnly) {
         list = (list || sources()).filter(function (s) { return !s.off; });
+        var changesBefore = catChanges;
         return sequence(list, function (s) {
             var only = typeof liveOnly === "function" ? liveOnly(s) : liveOnly, watch = !only && big(cats[s.id]);
             if (watch) TV.save("bigRefresh", { id: s.id, at: Date.now() });       // still there at the next start: it closed APL TV
-            if (watch) unfold();                    // ~15 MB less at the refresh's peak; made again when Search opens
+            if (watch && s.type !== "m3u") unfold();                    // ~15 MB less at the refresh's peak; made again when Search opens (an M3U list does it once it knows the list changed)
             return loadSource(s, progress || function () {}, false, only).then(function () { if (watch) TV.drop("bigRefresh"); }, function (e) { if (watch) TV.drop("bigRefresh"); TV.log("refresh " + s.name + ": " + e.message); });
-        }).then(rebuild);
+        }).then(function () {
+            if (catChanges !== changesBefore) rebuild();                 // a list that did not change leaves the merged catalog (and the search index) as it is
+            else TV.log("refresh: nothing changed");
+        });
     }
     function sequence(items, fn) {
         return items.reduce(function (p, it) { return p.then(function () { return fn(it); }); }, Promise.resolve());
