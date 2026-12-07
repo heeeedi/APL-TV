@@ -11,6 +11,9 @@
                  play: 415, pause: 19, stop: 413, ff: 417, rw: 412, chup: 427, chdown: 428, guide: 458, info: 457 };
     var TABS = { home: 1, live: 1, guide: 1, sports: 1, movies: 1, series: 1, search: 1, settings: 1 };
 
+    // ?net=typical|slow|flaky|fast: the provider's network (delays, bandwidth, failures), see serve.mjs
+    if (q.get("net")) { try { var xr = new XMLHttpRequest(); xr.open("GET", "/__dev/net?profile=" + encodeURIComponent(q.get("net")), false); xr.send(); } catch (e) {} }
+
     // ---- first visit: the demo playlist ----
     function clearAll(done) {
         try { ls.clear(); ss.clear(); } catch (e) {}

@@ -35,6 +35,17 @@ node tools/dev/shot.mjs --go "movies,down,right" --scale 2 --out movies.png   # 
 `--url http://localhost:5173` uses a running server instead of starting its own, `--fresh 1` starts from the demo data,
 `--log` prints the page's console. The picture is made once the keys are played.
 
+## An Xtream account over a network
+
+`?xtream` makes the demo source an Xtream account (`&size=100000` titles). `?net=typical|slow|flaky|fast` puts the provider's
+delays on it (latency, a limited line, now and then a 503); `/__dev/net?fault=get_vod_streams:500` (also `truncate`, `empty`,
+`auth`, `expired`, `down`) makes one call fail. The numbers are assumptions, not a provider's measurements.
+
+```bash
+node tools/dev/test-xtream-scenarios.mjs --size 100000 --net typical --slow 4   # first start, restart, refresh (unchanged / partly / all changed), failures, closing mid-refresh
+node tools/dev/bench-refresh.mjs --xtream --size 100000 --slow 6
+```
+
 ## What is different from a TV
 
 No video plane (the test picture plays in an HTML video), no helper service, no TMDB/guide data (no internet needed:

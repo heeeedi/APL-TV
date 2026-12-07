@@ -91,11 +91,12 @@ export function bigPlaylist(origin, n) {
 const xcache = new Map();
 export function xtream(n, user, action) {
     const edits = new Set(String(user).split("-").slice(1));
+    const rev = parseInt((String(user).match(/-r(\d+)/) || [])[1] || "0", 10);          // -r1: every title named again (every list changed)
     const key = n + ":" + [...edits].sort().join(",");
     let d = xcache.get(key);
     if (!d) {
         const mk = (seed) => { const r = rng(seed); return [r, (a) => a[Math.floor(r() * a.length)]]; };          // a generator of its own for each list: a title added to one leaves the others as they were
-        const [rl, pl] = mk(11), [rm, pm] = mk(22), [rs, ps] = mk(33);
+        const [rl, pl] = mk(11 + rev * 1000), [rm, pm] = mk(22 + rev * 1000), [rs, ps] = mk(33 + rev * 1000);
         const live = Math.round(n * 0.01) + (edits.has("live") ? 1 : 0), movies = Math.round(n * 0.6) + (edits.has("movies") ? 1 : 0), shows = Math.max(1, Math.round((n - live - movies) / 20)) + (edits.has("series") ? 1 : 0);
         const cat = (p, k) => Array.from({ length: k }, (_, i) => ({ category_id: String(i + 1), category_name: `${p} ${i + 1}`, parent_id: 0 }));
         d = {

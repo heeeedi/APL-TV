@@ -14,6 +14,48 @@ const APP = path.resolve(HERE, "../../app");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".json": "application/json", ".svg": "image/svg+xml",
                 ".png": "image/png", ".jpg": "image/jpeg", ".woff": "font/woff", ".woff2": "font/woff2", ".ttf": "font/ttf", ".otf": "font/otf", ".mp4": "video/mp4", ".xml": "application/xml", ".wav": "audio/wav" };
 
+/* A provider's network, for the tests: a delay before the first byte, the server's own thinking time on big lists
+   (per MB), a bandwidth, and failures. Set with /__dev/net?profile=typical (or fast, slow, flaky) and, for one failure at a
+   time, /__dev/net?fault=get_vod_streams:500 (modes: 500, truncate, empty, auth, expired, down; ":n" = how many requests).
+   The numbers are assumptions of a home line (about 25 Mbit/s) and a busy IPTV panel, not measurements of a provider. */
+const PROFILES = {
+    fast: { latency: [0, 0], thinkPerMB: 0, mbps: 0, errorRate: 0 },
+    typical: { latency: [120, 350], thinkPerMB: 90, mbps: 3, errorRate: 0 },
+    slow: { latency: [400, 900], thinkPerMB: 250, mbps: 0.7, errorRate: 0.04 },
+    flaky: { latency: [120, 350], thinkPerMB: 90, mbps: 3, errorRate: 0.1 },
+};
+const net = { ...PROFILES.fast, name: "fast", faults: [], log: [] };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const rand = ([a, b]) => a + Math.random() * (b - a);
+async function slowSend(res, req, headers, body, type, action) {
+    // a fault asked for this call (the action's name, or * for any)
+    const fi = net.faults.findIndex((f) => (f.action === "*" || f.action === action) && f.left > 0);
+    const fault = fi >= 0 ? net.faults[fi] : null;
+    if (fault) { fault.left--; net.log.push(`${action}: ${fault.mode}`); }
+    await sleep(rand(net.latency));
+    if (res.destroyed) return;
+    if (fault && fault.mode === "down") { req.socket.destroy(); return; }
+    if (fault && fault.mode === "500") { res.writeHead(500, { ...headers, "Content-Type": "text/plain" }); res.end("Internal Server Error"); return; }
+    if (!fault && net.errorRate && Math.random() < net.errorRate) { net.log.push(`${action}: random 503`); res.writeHead(503, { ...headers, "Content-Type": "text/plain" }); res.end("Service Unavailable"); return; }
+    if (fault && fault.mode === "auth") body = JSON.stringify({ user_info: { auth: 0 } });
+    if (fault && fault.mode === "expired" && !action) body = JSON.stringify({ user_info: { auth: 1, status: "Expired", exp_date: String(Math.floor(Date.now() / 1000) - 86400) } });
+    if (fault && fault.mode === "empty" && action) body = "[]";
+    const buf = Buffer.from(body);
+    await sleep(net.thinkPerMB * buf.length / 1e6);
+    if (res.destroyed) return;
+    res.writeHead(200, { ...headers, "Content-Type": type, "Content-Length": buf.length });
+    const cut = fault && fault.mode === "truncate" ? Math.floor(buf.length / 2) : buf.length;
+    const chunk = 65536, bps = net.mbps * 1e6;
+    for (let o = 0; o < cut; o += chunk) {
+        if (res.destroyed) return;
+        res.write(buf.subarray(o, Math.min(cut, o + chunk)));
+        if (bps) await sleep(chunk / bps * 1000);
+    }
+    if (cut < buf.length) { req.socket.destroy(); return; }          // the connection drops half way
+    res.end();
+}
+const xjson = new Map();            // the text of an answer, made once (the server's own work must not weigh on the page)
+
 export function start({ port = 5173, quiet = false } = {}) {
     const clients = new Set();
     const send = (o) => { for (const c of clients) c.write(`data: ${JSON.stringify(o)}\n\n`); };
@@ -50,8 +92,19 @@ export function start({ port = 5173, quiet = false } = {}) {
             res.write(": hi\n\n"); clients.add(res); req.on("close", () => clients.delete(res)); return;
         }
         if (p === "/__dev/harness.js") { res.writeHead(200, { ...headers, "Content-Type": TYPES[".js"] }); res.end(fs.readFileSync(path.join(HERE, "harness.js"))); return; }
-        if ((m = p.match(/^\/xt\/(\d+)\/player_api\.php$/))) { res.writeHead(200, { ...headers, "Content-Type": "application/json" }); res.end(JSON.stringify(demo.xtream(parseInt(m[1], 10), url.searchParams.get("username") || "", url.searchParams.get("action") || ""))); return; }
-        if (p === "/demo/playlist.m3u" && url.searchParams.get("n")) { res.writeHead(200, { ...headers, "Content-Type": "audio/x-mpegurl" }); res.end(demo.bigPlaylist(origin, parseInt(url.searchParams.get("n"), 10))); return; }
+        if (p === "/__dev/net") {
+            const q = url.searchParams;
+            if (q.get("profile")) { Object.assign(net, PROFILES[q.get("profile")] || PROFILES.fast, { name: q.get("profile") }); net.faults = []; }
+            if (q.get("fault")) { const [action, mode, n] = q.get("fault").split(":"); net.faults.push({ action, mode, left: parseInt(n || "1", 10) }); }
+            if (q.get("clear")) { net.faults = []; net.log = []; }
+            res.writeHead(200, { ...headers, "Content-Type": "application/json" }); res.end(JSON.stringify({ name: net.name, faults: net.faults, log: net.log })); return;
+        }
+        if ((m = p.match(/^\/xt\/(\d+)\/player_api\.php$/))) {
+            const user = url.searchParams.get("username") || "", action = url.searchParams.get("action") || "", k = m[1] + "|" + user.split("-").slice(1).sort().join(",") + "|" + action;
+            if (!xjson.has(k)) { if (xjson.size > 14) xjson.clear(); xjson.set(k, JSON.stringify(demo.xtream(parseInt(m[1], 10), user, action))); }
+            slowSend(res, req, headers, xjson.get(k), "application/json", action); return;
+        }
+        if (p === "/demo/playlist.m3u" && url.searchParams.get("n")) { slowSend(res, req, headers, demo.bigPlaylist(origin, parseInt(url.searchParams.get("n"), 10)), "audio/x-mpegurl", "playlist"); return; }
         if (p === "/demo/playlist.m3u") { res.writeHead(200, { ...headers, "Content-Type": "audio/x-mpegurl" }); res.end(demo.playlist(origin)); return; }
         if ((m = p.match(/^\/demo\/img\/poster\/(.+)\.svg$/))) { res.writeHead(200, { ...headers, "Content-Type": TYPES[".svg"] }); res.end(demo.poster(m[1])); return; }
         if ((m = p.match(/^\/demo\/img\/logo\/(.+)\.svg$/))) { res.writeHead(200, { ...headers, "Content-Type": TYPES[".svg"] }); res.end(demo.logo(m[1])); return; }
