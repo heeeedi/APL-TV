@@ -1,6 +1,6 @@
 /* ============================================================
    search.js: search across channels, movies and series, tvOS style.
-   A one-row keyboard (a to z, left and right); OK on the field still opens the TV's own keyboard (Samsung's, LG's, Gboard),
+   A one-row keyboard (a to z, left and right). The TV's own keyboard (Samsung's, LG's, Gboard) stays closed; it opens only when OK is held on the field,
    results as you type: channels first, then movies, then series. Accents
    and case do not matter ("cine" finds "Ciné+"). With a Stremio account,
    the Movies and Series rows also get the titles TMDB finds in your
@@ -227,15 +227,17 @@
             return false;
         },
         ok: function () {
-            if (zone === "field") { tvKeyboard(); return; }
+            // the TV's own keyboard stays closed: OK on the field goes to the keys (it opens only when OK is held, see longOk)
+            if (zone === "field") { zone = "kb"; kbDel = false; TV.sound.tick(); paint(); return; }
             if (zone === "kb") { kbPress(); return; }
             var s = strips[zone], it = s.current();
             if (!it) return;
             if (s.kindOf === "channel") TV.live.play(it, s.items); else TV.detail.open(it);
         },
         backHandled: function () { if (zone !== "kb") { zone = "kb"; kbDel = false; paint(); return true; } return false; },
-        canHold: function () { return typeof zone === "number" && strips[zone] && !!strips[zone].current(); },
+        canHold: function () { return zone === "field" || (typeof zone === "number" && strips[zone] && !!strips[zone].current()); },
         longOk: function () {
+            if (zone === "field") { tvKeyboard(); return; }                 // held on the field: the TV's own keyboard, on purpose
             var s = strips[zone], it = s && s.current();
             if (!it) return;
             if (s.kindOf === "channel") {

@@ -1513,11 +1513,13 @@
        (the list may hold false friends from the hashing: each one is checked on the title itself, as before, so the
        results are exactly the same). Built in slices after the searchable forms; about 4 bytes per piece of a title
        (~16 MB for 200,000), so not on a device with little memory (core.js TV.SMALL), which scans as before. */
-    var IXN = 65536, tri = null, noIndex = false;                      // tri: { m, lists: [{ arr, off, post }], done }
+    var IXN = 65536, IX_MAX = 250000, tri = null, noIndex = false;                      // tri: { m, lists: [{ arr, off, post }], done }
     function triKey(f, i) { return (f.charCodeAt(i) * 961 + f.charCodeAt(i + 1) * 31 + f.charCodeAt(i + 2)) & 65535; }
     function buildIndex(m) {
         if (TV.SMALL || (tri && tri.m === m)) return;
         var arrs = [m.live.chans, m.movies.items, m.series.items];
+        // memory on a TV: the searchable forms were already ~15 MB at the 290,000 titles of crash report #44, the index would add as much
+        if (arrs[0].length + arrs[1].length + arrs[2].length > IX_MAX) return;
         var me = tri = { m: m, lists: arrs.map(function (a) { return { arr: a, off: null, post: null }; }), done: false };
         var stamp = new Int32Array(IXN);
         var li = 0, i = 0, pass = 0, cnt = null, pos = null, mark = 0;
@@ -1634,7 +1636,7 @@
             return "";
         },
         sources: sources, addSource: addSource, removeSource: removeSource, updateSource: updateSource, normServer: normServer, xtreamFromUrl: xtreamFromUrl,
-        loadSource: loadSource, finished: finished, start: start, refresh: refresh, prefold: prefold, nextChars: nextChars, searchOff: function (v) { noIndex = !!v; }, searchReady: function () { return !!(tri && tri.done) || !!TV.SMALL && !prefolding; }, big: function () { return Object.keys(cats).some(function (k) { return big(cats[k]); }); }, loadingOf: function (id) { return loading[id] || null; }, catalogOf: function (id) { return cats[id] || null; }, onChange: onChange, rebuild: rebuild, xAuth: xAuth, regroup: function () { groupCache = {}; },
+        loadSource: loadSource, finished: finished, start: start, refresh: refresh, prefold: prefold, nextChars: nextChars, searchOff: function (v) { noIndex = !!v; }, searchReady: function () { return !!(tri && tri.done && tri.m === merged) || !!TV.SMALL && !prefolding; }, big: function () { return Object.keys(cats).some(function (k) { return big(cats[k]); }); }, loadingOf: function (id) { return loading[id] || null; }, catalogOf: function (id) { return cats[id] || null; }, onChange: onChange, rebuild: rebuild, xAuth: xAuth, regroup: function () { groupCache = {}; },
         stillComing: function (id) { return !!behind[id]; },
         catalog: function () { return merged; },
         channelsIn: channelsIn, channelsNamed: channelsNamed, channel: channel, streamUrl: streamUrl, catOf: catOf, sourceOf: sourceOf,
