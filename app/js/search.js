@@ -1,6 +1,6 @@
 /* ============================================================
    search.js: search across channels, movies and series, tvOS style.
-   OK on the field opens the TV's own keyboard (Samsung's, LG's, Gboard),
+   A one-row keyboard that guesses the next letter; OK on the field still opens the TV's own keyboard (Samsung's, LG's, Gboard),
    results as you type: channels first, then movies, then series. Accents
    and case do not matter ("cine" finds "Ciné+"). With a Stremio account,
    the Movies and Series rows also get the titles TMDB finds in your
@@ -9,8 +9,16 @@
 (function (global) {
     "use strict";
 
-    var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data;
-    var root, field, results, resIn, strips = [], zone = "field", query = "", visible = false, first = "";
+    var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data, S = TV.smart;
+    var root, field, results, resIn, strips = [], zone = "kb", query = "", visible = false, first = "";
+    /* The one-row keyboard (a to z, left and right only): after each letter the cursor jumps to the letter most
+       titles go on with, so a title takes about half the clicks. Up on a letter: the delete key floating above it. */
+    var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbLayer = 0, kbJump = false, kbMoved = 0, lastKb = 0;
+    var LAYERS = [
+        "abcdefghijklmnopqrstuvwxyz".split(""),
+        "0123456789äöüßéèêàçñ".split("")
+    ];
+    var DEL_SVG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>';
 
     function build() {
         root = TV.$("v-search");
@@ -19,8 +27,70 @@
         results = el("div", "search__results");
         resIn = el("div", "search__in");
         results.appendChild(resIn);
-        root.appendChild(field); root.appendChild(results);
-        drawField();
+        kb = el("div", "search__kb");
+        root.appendChild(field); root.appendChild(kb); root.appendChild(results);
+        drawField(); drawKb();
+    }
+    function drawKb() {
+        kb.innerHTML = "";
+        var del = el("div", "kb1__del"); del.innerHTML = DEL_SVG;
+        var row = el("div", "kb1__row");
+        // 123 and SPACE at the left, then the letters
+        var keys = [{ t: kbLayer ? "abc" : "123", k: "layer", c: "kb1__key--alt" }, { t: T("Space"), k: "space", c: "kb1__key--alt kb1__key--space" }];
+        LAYERS[kbLayer].forEach(function (ch) { keys.push({ t: ch, k: ch, c: "" }); });
+        kbKeys = keys.map(function (x) {
+            var d = el("div", "kb1__key " + x.c, x.t); d.__k = x.k; row.appendChild(d); return d;
+        });
+        if (kbIdx >= kbKeys.length) kbIdx = kbKeys.length - 1;
+        kb.appendChild(del); kb.appendChild(row);
+        kb.__del = del;
+        paintKb();
+    }
+    function paintKb() {
+        if (!kb || !kbKeys.length) return;
+        var on = zone === "kb" && TV.shell.focusOn() === "view";
+        kbKeys.forEach(function (d, i) { d.classList.toggle("is-on", on && i === kbIdx && !kbDel); });
+        var k = kbKeys[kbIdx], del = kb.__del;
+        del.classList.toggle("is-on", on && kbDel);
+        del.classList.toggle("is-shown", on);
+        if (k) del.style.left = (k.offsetLeft + k.offsetWidth / 2 - 36) + "px";
+    }
+    function kbPress() {
+        var k = kbKeys[kbIdx] && kbKeys[kbIdx].__k;
+        if (kbDel) { kbJump = true; kbMoved = 0; type("del"); return; }
+        if (k === "layer") { kbLayer = kbLayer ? 0 : 1; kbIdx = 0; drawKb(); return; }
+        kbJump = true; kbMoved = 0; type(k);
+    }
+    function kbGo(i) {
+        i = Math.max(0, Math.min(kbKeys.length - 1, i));
+        if (i === kbIdx) return false;
+        kbIdx = i; kbMoved++; paintKb(); TV.sound.tick(); return true;
+    }
+    /* The next letter: counted in the titles found, at the start of a word twice as much */
+    function predict(r) {
+        var q = S.fold(query), cnt = {}, best = "", n = 0;
+        if (!q) return "";
+        if (/\s$/.test(query)) q += " ";               // fold() trims: the space just typed counts
+        [r.live, r.movies, r.series].forEach(function (l) {
+            for (var i = 0; i < l.length; i++) {
+                var t = S.fold(l[i].title || l[i].name || ""), at = t.indexOf(q);
+                while (at !== -1) {
+                    var c = t.charAt(at + q.length), w = (at === 0 || t.charAt(at - 1) === " ") ? 2 : 1;
+                    if (c === " ") c = "space";
+                    if (c && (c === "space" || /[a-z0-9]/.test(c))) cnt[c] = (cnt[c] || 0) + w;
+                    at = t.indexOf(q, at + 1);
+                }
+            }
+        });
+        for (var c in cnt) if (cnt[c] > n) { n = cnt[c]; best = c; }
+        return best;
+    }
+    function jump(r) {
+        if (!kbJump || kbMoved || zone !== "kb" || kbDel) return;
+        kbJump = false;
+        var c = predict(r);
+        if (!c) return;
+        for (var i = 0; i < kbKeys.length; i++) if (kbKeys[i].__k === c) { kbIdx = i; paintKb(); return; }
     }
     /* The TV's own keyboard (Gboard, Samsung's, LG's): what you type there searches as you type */
     function tvKeyboard() {
@@ -58,10 +128,12 @@
         resIn.innerHTML = ""; strips = [];
         var my = ++asked;
         if (query.trim().length < 2) {
+            if (kbJump && query.trim()) jump(D.search(query, 60));
             if (!query) resIn.innerHTML = "<div class='empty' style='top:110px'><div class='empty__text'>" + esc(T("Type at least two letters.")) + "</div></div>";
             return;
         }
         var r = D.search(query, 40);
+        jump(r);
         function add(title, items, kind, what) {
             if (!items.length) return null;
             var s = new TV.Strip({ title: title, items: items.slice(), kind: kind, height: kind === "channel" ? 290 : 440,
@@ -132,8 +204,9 @@
         strips.forEach(function (s, i) { s.setActive(active && i === si); s.root.classList.toggle("is-above", si >= 0 && i < si); });
         field.classList.toggle("is-focused", zone === "field" && active);
         root.classList.toggle("is-results", si >= 0);
+        paintKb();
         document.body.classList.toggle("in-results", si >= 0 && visible);
-        var y = 0;
+        var y = 110;                      // the results start under the keyboard
         if (si >= 0) y = 170 - 290 - (strips[si].root.offsetTop - strips[0].root.offsetTop);
         resIn.style.transform = "translateY(" + y + "px)";
     }
@@ -141,7 +214,7 @@
     var view = {
         show: function () { if (!root) build(); visible = true; TV.bg("", "dark"); paint(); if (D.prefold) D.prefold(); },
         hide: function () { visible = false; TV.$("bg").classList.remove("is-dark"); document.body.classList.remove("in-results"); },
-        enter: function () { zone = "field"; paint(); },
+        enter: function () { zone = "kb"; kbDel = false; paint(); },
         blur: function () { paint(); },
         key: function (code) {
             var K = TV.KEY;
@@ -151,23 +224,35 @@
             if (code === 8) { type("del"); return true; }
             if (zone === "field") {
                 if (code === K.UP) return false;
-                if (code === K.DOWN) { if (strips.length) { zone = 0; TV.sound.tick(); paint(); } else TV.sound.edge(); return true; }
+                if (code === K.DOWN) { zone = "kb"; kbDel = false; TV.sound.tick(); paint(); return true; }
                 return code === K.LEFT || code === K.RIGHT;
+            }
+            if (zone === "kb") {
+                if (code === K.LEFT || code === K.RIGHT) { if (!kbGo(kbIdx + (code === K.LEFT ? -1 : 1))) TV.sound.edge(); return true; }
+                if (code === K.UP) { if (!kbDel) kbDel = true; else { kbDel = false; zone = "field"; } TV.sound.tick(); paint(); return true; }
+                if (code === K.DOWN) {
+                    if (kbDel) kbDel = false;
+                    else if (strips.length) { zone = 0; kbDel = false; } else { TV.sound.edge(); return true; }
+                    TV.sound.tick(); paint(); return true;
+                }
+                if (TV.isBack(code) && kbDel) { kbDel = false; paint(); return true; }
+                return false;
             }
             var s = strips[zone];
             if (code === K.LEFT || code === K.RIGHT) { if (!s.move(code === K.LEFT ? -1 : 1)) TV.sound.edge(); return true; }
-            if (code === K.UP) { if (zone === 0) zone = "field"; else zone--; TV.sound.tick(); paint(); return true; }
+            if (code === K.UP) { if (zone === 0) zone = "kb"; else zone--; TV.sound.tick(); paint(); return true; }
             if (code === K.DOWN) { if (zone < strips.length - 1) { zone++; TV.sound.tick(); paint(); } else TV.sound.edge(); return true; }
-            if (TV.isBack(code)) { zone = "field"; paint(); return true; }
+            if (TV.isBack(code)) { zone = "kb"; paint(); return true; }
             return false;
         },
         ok: function () {
             if (zone === "field") { tvKeyboard(); return; }
+            if (zone === "kb") { kbPress(); return; }
             var s = strips[zone], it = s.current();
             if (!it) return;
             if (s.kindOf === "channel") TV.live.play(it, s.items); else TV.detail.open(it);
         },
-        backHandled: function () { if (zone !== "field") { zone = "field"; paint(); return true; } return false; },
+        backHandled: function () { if (zone !== "kb") { zone = "kb"; kbDel = false; paint(); return true; } return false; },
         canHold: function () { return typeof zone === "number" && strips[zone] && !!strips[zone].current(); },
         longOk: function () {
             var s = strips[zone], it = s && s.current();
@@ -189,7 +274,7 @@
         drawField();
         run();
         first = "";
-        zone = strips.length ? 0 : "field";
+        zone = strips.length ? 0 : "kb";
         paint();
     }
 
