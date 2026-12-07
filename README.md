@@ -197,6 +197,22 @@ Layout: `app/` is the app itself, the same on every TV (ES5 web app); `app/js/co
 
 APL TV › Settings › Playlists › Add a Playlist › **From Your Phone**: scan the QR code with your phone (on the same Wi-Fi as the TV), type or paste your M3U link, your Xtream server, username and password, your Stalker portal and MAC address, or your Jellyfin or Emby server, and tap Send to the screen. For Plex, choose **Your Media Server** › Plex: a code appears on the TV, type it on plex.tv/link. Several playlists can be added. An M3U link that is really an Xtream one (`get.php?username=…`) is read as Xtream, with covers, plots and the TV guide.
 
+## Quick search and remote keys
+
+The magnifier left of the filters (Movies, Series, Live TV, Guide) opens the quick search; so does the **yellow** key of the remote (on Android also the search key), from any tab. Back returns to where you were.
+
+Every such function has a name, so any key of the remote can run any of them (for example through [Vetro](https://github.com/Knikt/APL-Launcher-for-TizenOS), or from a script):
+
+- Opened from outside, as the app control data (Samsung), launch parameter (LG) or Intent extra (Android) `action=<name>`, like `search=`, `tab=` or `channel=`.
+- In the page: `TV.action("<name>")`, the names in `TV.actions()`, and `TV.mapKey(<key code>, "<name>")` for a key of your own (`""` gives a key back, `null` the default again; OK, Back and the arrows cannot be remapped).
+
+| Name | Does |
+| --- | --- |
+| `search` | the quick search |
+| `last-channel` | plays the last channel |
+| `home` | the Home tab |
+| `tab:<id>` | a tab: `tab:live`, `tab:guide`, `tab:sports`, `tab:movies`, `tab:series`, `tab:search`, `tab:settings` |
+
 ## From the maker of APL Launcher
 
 APL TV is made by Knikt (Gero Corp.), who also makes **[APL Launcher for Tizen OS](https://github.com/Knikt/APL-Launcher-for-TizenOS)**: an Apple TV style home screen for Samsung Tizen TVs and Smart Monitors, with a live Top Shelf for every app, a glass dock, a Control Center over any app, Apple TV style Settings and Sources, household profiles with Memoji, and Alexa on the remote's microphone button. Its Windows installer, APL Launcher Setup, puts everything on the screen in a few minutes.

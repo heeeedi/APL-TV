@@ -206,7 +206,7 @@ public class MainActivity extends Activity {
        Samsung's app control data and LG's launch parameters are Intent extras here: APL Launcher's Top Shelf
        opens APL TV with resume=<title> or channel=<channel> (js/app.js readRequest). Opened again while
        running: the page hears "appcontrol", as on Samsung. */
-    private static final String[] REQUEST_KEYS = { "resume", "title", "channel", "tab", "search", "play" };
+    private static final String[] REQUEST_KEYS = { "resume", "title", "channel", "tab", "search", "play", "action" };
     private boolean takeRequest(Intent i) {
         if (i == null || i.getExtras() == null) return false;
         JSONObject o = new JSONObject();
