@@ -1,6 +1,6 @@
 /* ============================================================
    search.js: search across channels, movies and series, tvOS style.
-   A one-row keyboard that guesses the next letter; OK on the field still opens the TV's own keyboard (Samsung's, LG's, Gboard),
+   A one-row keyboard (a to z, left and right); OK on the field still opens the TV's own keyboard (Samsung's, LG's, Gboard),
    results as you type: channels first, then movies, then series. Accents
    and case do not matter ("cine" finds "Ciné+"). With a Stremio account,
    the Movies and Series rows also get the titles TMDB finds in your
@@ -9,11 +9,10 @@
 (function (global) {
     "use strict";
 
-    var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data, S = TV.smart;
+    var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data;
     var root, field, results, resIn, strips = [], zone = "kb", query = "", visible = false, first = "";
-    /* The one-row keyboard (a to z, left and right only): after each letter the cursor jumps to the letter most
-       titles go on with, so a title takes about half the clicks. Up on a letter: the delete key floating above it. */
-    var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbLayer = 0, kbJump = false, kbMoved = 0, lastKb = 0;
+    /* The one-row keyboard (a to z, left and right only). Up on a letter: the delete key floating above it. */
+    var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbLayer = 0;
     var LAYERS = [
         "abcdefghijklmnopqrstuvwxyz".split(""),
         "0123456789äöüßéèêàçñ".split("")
@@ -57,40 +56,14 @@
     }
     function kbPress() {
         var k = kbKeys[kbIdx] && kbKeys[kbIdx].__k;
-        if (kbDel) { kbJump = true; kbMoved = 0; type("del"); return; }
+        if (kbDel) { type("del"); return; }
         if (k === "layer") { kbLayer = kbLayer ? 0 : 1; kbIdx = 0; drawKb(); return; }
-        kbJump = true; kbMoved = 0; type(k);
+        type(k);
     }
     function kbGo(i) {
         i = Math.max(0, Math.min(kbKeys.length - 1, i));
         if (i === kbIdx) return false;
-        kbIdx = i; kbMoved++; paintKb(); TV.sound.tick(); return true;
-    }
-    /* The next letter: counted in the titles found, at the start of a word twice as much */
-    function predict(r) {
-        var q = S.fold(query), cnt = {}, best = "", n = 0;
-        if (!q) return "";
-        if (/\s$/.test(query)) q += " ";               // fold() trims: the space just typed counts
-        [r.live, r.movies, r.series].forEach(function (l) {
-            for (var i = 0; i < l.length; i++) {
-                var t = S.fold(l[i].title || l[i].name || ""), at = t.indexOf(q);
-                while (at !== -1) {
-                    var c = t.charAt(at + q.length), w = (at === 0 || t.charAt(at - 1) === " ") ? 2 : 1;
-                    if (c === " ") c = "space";
-                    if (c && (c === "space" || /[a-z0-9]/.test(c))) cnt[c] = (cnt[c] || 0) + w;
-                    at = t.indexOf(q, at + 1);
-                }
-            }
-        });
-        for (var c in cnt) if (cnt[c] > n) { n = cnt[c]; best = c; }
-        return best;
-    }
-    function jump(r) {
-        if (!kbJump || kbMoved || zone !== "kb" || kbDel) return;
-        kbJump = false;
-        var c = predict(r);
-        if (!c) return;
-        for (var i = 0; i < kbKeys.length; i++) if (kbKeys[i].__k === c) { kbIdx = i; paintKb(); return; }
+        kbIdx = i; paintKb(); TV.sound.tick(); return true;
     }
     /* The TV's own keyboard (Gboard, Samsung's, LG's): what you type there searches as you type */
     function tvKeyboard() {
@@ -128,12 +101,10 @@
         resIn.innerHTML = ""; strips = [];
         var my = ++asked;
         if (query.trim().length < 2) {
-            if (kbJump && query.trim()) jump(D.search(query, 60));
             if (!query) resIn.innerHTML = "<div class='empty' style='top:110px'><div class='empty__text'>" + esc(T("Type at least two letters.")) + "</div></div>";
             return;
         }
         var r = D.search(query, 40);
-        jump(r);
         function add(title, items, kind, what) {
             if (!items.length) return null;
             var s = new TV.Strip({ title: title, items: items.slice(), kind: kind, height: kind === "channel" ? 290 : 440,
