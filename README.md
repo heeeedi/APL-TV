@@ -201,7 +201,7 @@ APL TV › Settings › Playlists › Add a Playlist › **From Your Phone**: sc
 
 The magnifier left of the filters (Movies, Series, Live TV, Guide) opens the quick search; so does the **yellow** key of the remote (on Android also the search key), from any tab. Back returns to where you were.
 
-Every such function has a name, so any key of the remote can run any of them (for example through [Vetro](https://github.com/Knikt/APL-Launcher-for-TizenOS), or from a script):
+Every such function has a name, so any key can run any of them. On a Samsung with [Vetro](https://github.com/andrearicci93/vetro), its Remapper can turn a button into a key APL TV understands (for example yellow, or a colour key you do not use), and `TV.mapKey` gives that key the function you want. Vetro's documentation does not show a way to start an app with data, so `action=` below is for tools that can (APL Launcher, scripts):
 
 - Opened from outside, as the app control data (Samsung), launch parameter (LG) or Intent extra (Android) `action=<name>`, like `search=`, `tab=` or `channel=`.
 - In the page: `TV.action("<name>")`, the names in `TV.actions()`, and `TV.mapKey(<key code>, "<name>")` for a key of your own (`""` gives a key back, `null` the default again; OK, Back and the arrows cannot be remapped).
