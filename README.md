@@ -21,6 +21,7 @@ Created by **Knikt** (Gero Corp.), the maker of [APL Launcher](https://github.co
 
 ## What's new
 
+- **Search from every tab.** A magnifier left of the filters in Movies, Series, Live TV and the Guide, and the remote's search key, open the quick search of that tab: a one-row keyboard (a to z), its results only. The system keyboard no longer pops up; hold OK on the field for it. Optional Search Suggestions (Settings): the cursor jumps to the letter most titles continue with. Big catalogs search faster and refresh without being read again when the provider changed nothing.
 - **Stalker portals, big ones too.** The portal's address and a MAC address: the channels and the newest titles of every category in seconds, the rest in the background, kept even if you close APL TV. Series a portal files among its movies show in Series with all their seasons and episodes. Movies from servers that only let a MAG box in play through APL TV's helper, on Samsung and LG.
 - **Stremio in the Versions.** Link your Stremio account with a code: the streams of your addons show in each movie's and episode's Versions, next to your playlist's. On Samsung, torrents play through the Stremio app's own engine.
 - **Public domain movies.** 2,700 movies, shorts and cartoons free of rights, from the Internet Archive and Wikimedia Commons, in Movies.
@@ -208,6 +209,13 @@ One key does the right search where you are: the **search key** (the yellow key 
 | the Search tab | the TV's own keyboard (what OK held on the field does) |
 
 Back returns to where you were.
+
+| | |
+|---|---|
+| ![The magnifier](docs/images/search-lens-movies.jpg) **The magnifier**, first in the row of filters. | ![Quick search in Movies](docs/images/search-quick-movies.jpg) **The quick search of Movies:** one row of letters, Movies only. |
+| ![The main search](docs/images/search-key-home.jpg) **From Home** the search key opens the main search. | ![Live TV](docs/images/search-lens-live.jpg) **Live TV** and the **Guide** (below) have the magnifier too. |
+
+![The Guide](docs/images/search-lens-guide.jpg)
 
 Every such function has a name, so any key can run any of them:
 
