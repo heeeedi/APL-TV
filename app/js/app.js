@@ -54,9 +54,11 @@
     }
     function viewOf(id) { return TV.views[id]; }
 
+    var searchFrom = null;          // the tab the quick search was opened from (the magnifier, the remote's key): Back goes there
     function go(id, enter) {
         var i = TABS.map(function (t) { return t.id; }).indexOf(id);
         if (i < 0) return;
+        if (id !== "search") searchFrom = null;
         tabIndex = i;
         if (current !== id) {
             if (current && viewOf(current)) viewOf(current).hide();
@@ -104,6 +106,7 @@
             var v = viewOf(current);
             if (TV.isBack(code)) {
                 if (v.backHandled && v.backHandled()) return;
+                if (current === "search" && searchFrom && TABS.some(function (t) { return t.id === searchFrom; })) { var back = searchFrom; go(back, true); return; }
                 toTabs();
                 return;
             }
@@ -137,6 +140,18 @@
         tabIndex = Math.max(0, ids.indexOf(was));
         paintTabs();
     }
+
+    /* The quick search from any tab (the magnifier left of the filters, the yellow key of the remote): the Search tab with
+       its one-row keyboard ready; Back returns to where you were. Only from a tab's own screen, never over a menu or a video. */
+    TV.openSearch = function () {
+        if (TV.topNav() !== screen || !current || current === "search" || !TABS.some(function (t) { return t.id === "search"; })) return false;
+        var from = current;
+        TV.sound.select();
+        go("search", true);
+        searchFrom = from;
+        return true;
+    };
+    TV.addHotkey(function (code) { return (code === TV.KEY.YELLOW || code === 170) && TV.openSearch(); });
 
     TV.shell = {
         screen: screen, go: go, toTabs: toTabs, toView: toView,
