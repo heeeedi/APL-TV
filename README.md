@@ -298,6 +298,12 @@ One key does the right search where you are: the **search key** (the yellow key 
 
 Back returns to where you were.
 
+**Typing.** The Search tab has a one-row keyboard: Left and Right along the letters, OK types. Above the current letter sit **Space** and **Delete**: Up goes to them (Delete first, Left for Space), OK repeats the one you are on, Down goes back to the letter. On the remote, the **red key deletes** and the **green key adds a space** from anywhere on the keyboard. The TV's own keyboard opens when OK is held on the field.
+
+| | |
+|---|---|
+| ![Space and Delete above the keys](docs/images/search-keys-above.jpg) **Up** from a letter: Delete (here) and Space above it. | ![Space](docs/images/search-keys-space.jpg) **Left**: Space. OK adds one (never two in a row). |
+
 | | |
 |---|---|
 | ![The magnifier](docs/images/search-lens-movies.jpg) **The magnifier**, first in the row of filters. | ![Quick search in Movies](docs/images/search-quick-movies.jpg) **The quick search of Movies:** one row of letters, Movies only. |

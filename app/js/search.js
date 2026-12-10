@@ -13,7 +13,7 @@
     var root, field, realField = null, results, resIn, strips = [], zone = "field", query = "", visible = false, first = "";
     var scope = "";                 // "": the main search; "live", "movies", "series": the quick search of that tab (only its row)
     /* The one-row keyboard (a to z, left and right only). Up on a letter: the delete key floating above it. */
-    var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbLayer = 0, sysKb = false;
+    var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbAct = "del", kbLayer = 0, sysKb = false;     // kbDel: on the pair above the keys (Space, Delete); kbAct: which of the two
     var LAYERS = [
         "abcdefghijklmnopqrstuvwxyz".split(""),
         "0123456789äöüßéèêàçñ".split("")
@@ -46,32 +46,35 @@
     }
     function drawKb() {
         kb.innerHTML = "";
-        var del = el("div", "kb1__del"); del.innerHTML = DEL_SVG;
+        // above the keys, on Up: Space and Delete (so they never cost a trip along the row)
+        var acts = el("div", "kb1__acts"), sp = el("div", "kb1__act kb1__act--space", esc(T("Space"))), del = el("div", "kb1__act kb1__act--del"); del.innerHTML = DEL_SVG;
+        acts.appendChild(sp); acts.appendChild(del);
         var row = el("div", "kb1__row");
-        // 123 and SPACE at the left, then the letters
-        var keys = [{ t: kbLayer ? "abc" : "123", k: "layer", c: "kb1__key--alt" }, { t: T("Space"), k: "space", c: "kb1__key--alt kb1__key--space" }];
+        // 123 at the left, then the letters
+        var keys = [{ t: kbLayer ? "abc" : "123", k: "layer", c: "kb1__key--alt" }];
         LAYERS[kbLayer].forEach(function (ch) { keys.push({ t: ch, k: ch, c: "" }); });
         kbKeys = keys.map(function (x) {
             var d = el("div", "kb1__key " + x.c, x.t); d.__k = x.k; row.appendChild(d); return d;
         });
         if (kbIdx >= kbKeys.length) kbIdx = kbKeys.length - 1;
-        if (!kbIdx) kbIdx = 2;                                  // the first letter, not 123
-        kb.appendChild(del); kb.appendChild(row);
-        kb.__del = del;
+        if (!kbIdx) kbIdx = 1;                                  // the first letter, not 123
+        kb.appendChild(acts); kb.appendChild(row);
+        kb.__acts = acts; kb.__sp = sp; kb.__del = del;
         paintKb();
     }
     function paintKb() {
         if (!kb || !kbKeys.length) return;
         var on = zone === "kb" && !sysKb && TV.shell.focusOn() === "view";
         kbKeys.forEach(function (d, i) { d.classList.toggle("is-on", on && i === kbIdx && !kbDel); });
-        var k = kbKeys[kbIdx], del = kb.__del;
-        del.classList.toggle("is-on", on && kbDel);
-        del.classList.toggle("is-shown", on);
-        if (k) del.style.left = (k.offsetLeft + k.offsetWidth / 2 - 36) + "px";
+        var k = kbKeys[kbIdx], acts = kb.__acts;
+        kb.__sp.classList.toggle("is-on", on && kbDel && kbAct === "space");
+        kb.__del.classList.toggle("is-on", on && kbDel && kbAct === "del");
+        acts.classList.toggle("is-shown", on);
+        if (k) acts.style.left = Math.max(0, k.offsetLeft + k.offsetWidth / 2 - 106) + "px";
     }
     function kbPress() {
         var k = kbKeys[kbIdx] && kbKeys[kbIdx].__k;
-        if (kbDel) { type("del"); suggest(); return; }
+        if (kbDel) { type(kbAct); suggest(); return; }
         if (k === "layer") { kbLayer = kbLayer ? 0 : 1; kbIdx = 0; drawKb(); return; }
         type(k); suggest();
     }
@@ -310,6 +313,8 @@
             if (code >= 65 && code <= 90) { type(String.fromCharCode(code + 32)); return true; }          // a real keyboard (PC, Bluetooth)
             if (code >= 48 && code <= 57) { type(String.fromCharCode(code)); return true; }
             if (code === 32) { type("space"); return true; }
+            // the red and the green key of the remote: Delete and Space, wherever you are on the keyboard
+            if (!realField && (code === K.RED || code === K.GREEN) && zone !== "field") { type(code === K.RED ? "del" : "space"); suggest(); return true; }
             if (code === 8) { type("del"); return true; }
             if (zone === "field") {
                 if (code === K.UP) return false;
@@ -317,8 +322,13 @@
                 return code === K.LEFT || code === K.RIGHT;
             }
             if (zone === "kb") {
+                if (kbDel && (code === K.LEFT || code === K.RIGHT)) {        // Space is left of Delete
+                    var to = code === K.LEFT ? "space" : "del";
+                    if (kbAct === to) TV.sound.edge(); else { kbAct = to; TV.sound.tick(); paintKb(); }
+                    return true;
+                }
                 if (code === K.LEFT || code === K.RIGHT) { if (!kbGo(kbIdx + (code === K.LEFT ? -1 : 1))) TV.sound.edge(); return true; }
-                if (code === K.UP) { if (!kbDel) kbDel = true; else { kbDel = false; zone = "field"; } TV.sound.tick(); paint(); return true; }
+                if (code === K.UP) { if (!kbDel) { kbDel = true; kbAct = "del"; } else { kbDel = false; zone = "field"; } TV.sound.tick(); paint(); return true; }
                 if (code === K.DOWN) {
                     if (kbDel) kbDel = false;
                     else if (strips.length) { zone = 0; kbDel = false; } else { TV.sound.edge(); return true; }
@@ -346,7 +356,7 @@
             if (s.kindOf === "replay") { TV.catchup.play(it.ch, it.p); return; }
             if (s.kindOf === "channel") TV.live.play(it, s.items); else TV.detail.open(it);
         },
-        backHandled: function () { if (zone !== home()) { zone = home(); kbDel = false; paint(); return true; } return false; },
+        backHandled: function () { if (zone === "kb" && kbDel) { kbDel = false; paint(); return true; } if (zone !== home()) { zone = home(); kbDel = false; paint(); return true; } return false; },
         // in the results (the tab bar hidden): the Back button shows (js/touch.js), it brings the field and the tabs
         // back; with a finger only, a tap there opened the keyboard again and the tabs never came back
         canBack: function () { return typeof zone === "number" && !TV.PHONE; },   // (2.1) a phone: its field is right there
