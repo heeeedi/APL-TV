@@ -286,6 +286,44 @@ cd desktop; npm install; npm start   # Windows, Mac, Linux (Electron)
 
 **On a TV:** APL TV › Settings › Playlists › Add a Playlist › **From Your Phone**: scan the QR code with your phone (on the same Wi-Fi), type or paste your M3U link, your Xtream server, username and password, your Stalker portal and MAC address, or your Jellyfin or Emby server, and tap Send to the screen. **On a phone or a computer:** type or paste it right in APL TV. For Plex, choose **Your Media Server** › Plex and type the code on plex.tv/link. Several playlists can be added.
 
+## Quick search and remote keys
+
+One key does the right search where you are: the **search key** (the yellow key of the remote, on Android also its search key) and the magnifier left of the filters (Movies, Series, Live TV, Guide).
+
+| Where you are | The search key opens |
+| --- | --- |
+| Movies, Series, Live TV, Guide | the quick search of that tab: the same one-row keyboard, its row only (Movies, Series or Channels) |
+| Home, Sports, Settings, any other tab | the main search, in its own tab (channels, movies, series) |
+| the Search tab | the TV's own keyboard (what OK held on the field does) |
+
+Back returns to where you were.
+
+| | |
+|---|---|
+| ![The magnifier](docs/images/search-lens-movies.jpg) **The magnifier**, first in the row of filters. | ![Quick search in Movies](docs/images/search-quick-movies.jpg) **The quick search of Movies:** one row of letters, Movies only. |
+| ![The main search](docs/images/search-key-home.jpg) **From Home** the search key opens the main search. | ![Live TV](docs/images/search-lens-live.jpg) **Live TV** and the **Guide** (below) have the magnifier too. |
+
+![The Guide](docs/images/search-lens-guide.jpg)
+
+Every such function has a name, so any key can run any of them:
+
+- Opened from outside, as the app control data (Samsung), launch parameter (LG) or Intent extra (Android) `action=<name>`, like `search=`, `tab=` or `channel=`.
+- In the page: `TV.action("<name>")`, the names in `TV.actions()`, and `TV.mapKey(<key code>, "<name>")` for a key of your own (`""` gives a key back, `null` the default again; OK, Back and the arrows cannot be remapped).
+
+| Name | Does |
+| --- | --- |
+| `search` | the search of the table above |
+| `last-channel` | plays the last channel |
+| `home` | the Home tab |
+| `tab:<id>` | a tab: `tab:live`, `tab:guide`, `tab:sports`, `tab:movies`, `tab:series`, `tab:search`, `tab:settings` |
+
+**Vetro** (Samsung): its Remapper turns a button into a key APL TV understands (a rule's actions are: open an app, press a key, screen off, nothing, MQTT), so make the button you want press a colour key, and `TV.mapKey` gives that key the function. A Remapper rule cannot start an app with data (it runs `app_launcher -s <app>` only), so `action=` is for tools that can: Vetro's `POST /exec` with `{"cmd": "..."}` runs a command on the TV, which could carry the data with `app_launcher`'s `__APP_SVC_OP_TYPE__ <operation> <key> <value>` arguments (not tried here).
+
+### Field measurements (Beta)
+
+Search is timed on the device: every 25 searches, and when you leave Search, one line goes to the log: how many, the median and the worst time, how many took over 100 ms, the size of the catalog, little memory or not, the heap where the engine tells it. A line for the time the saved catalog took to read at start-up too. Never what was typed, nor a title. The lines come with **Settings › About › Send a Report** and with crash reports, to learn from real devices whether big catalogs need a faster search.
+
+
 Optional, but recommended on a TV: a free [TMDB API key](https://www.themoviedb.org/settings/api) of your own (APL TV › Settings › TMDB Key). Without one, APL TV still shows posters and plots through its own data server.
 
 ## Account and Supporter
