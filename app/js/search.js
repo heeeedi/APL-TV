@@ -13,7 +13,7 @@
     var root, field, realField = null, results, resIn, strips = [], zone = "field", query = "", visible = false, first = "";
     var scope = "";                 // "": the main search; "live", "movies", "series": the quick search of that tab (only its row)
     /* The one-row keyboard (a to z, left and right only). Up on a letter: the delete key floating above it. */
-    var kb, kbKeys = [], kbIdx = 0, kbDel = false, kbAct = "del", kbLayer = 0, sysKb = false;     // kbDel: on the pair above the keys (Space, Delete); kbAct: which of the two
+    var kb, acts, spEl, delEl, kbKeys = [], kbIdx = 0, kbDel = false, kbAct = "del", kbLayer = 0, sysKb = false;     // kbDel: on the pair above the keys (Space, Delete); kbAct: which of the two
     var LAYERS = [
         "abcdefghijklmnopqrstuvwxyz".split(""),
         "0123456789äöüßéèêàçñ".split("")
@@ -39,16 +39,18 @@
         resIn = el("div", "search__in");
         results.appendChild(resIn);
         root.appendChild(field);
-        if (!realField) { kb = el("div", "search__kb"); root.appendChild(kb); }      // a phone types in its own field, no keyboard of ours
+        if (!realField) {                                                            // a phone types in its own field, no keyboard of ours
+            kb = el("div", "search__kb"); root.appendChild(kb);
+            // Space and Delete: a glass capsule that floats at the right end of the field, there as soon as the search opens (no room of its own)
+            acts = el("div", "kb1__acts"); spEl = el("div", "kb1__act kb1__act--space", esc(T("Space"))); delEl = el("div", "kb1__act kb1__act--del"); delEl.innerHTML = DEL_SVG;
+            acts.appendChild(spEl); acts.appendChild(delEl); root.appendChild(acts);
+        }
         root.appendChild(results);
         zone = home();
         drawField(); if (kb) drawKb();
     }
     function drawKb() {
         kb.innerHTML = "";
-        // above the keys, on Up: Space and Delete (so they never cost a trip along the row)
-        var acts = el("div", "kb1__acts"), sp = el("div", "kb1__act kb1__act--space", esc(T("Space"))), del = el("div", "kb1__act kb1__act--del"); del.innerHTML = DEL_SVG;
-        acts.appendChild(sp); acts.appendChild(del);
         var row = el("div", "kb1__row");
         // 123 at the left, then the letters
         var keys = [{ t: kbLayer ? "abc" : "123", k: "layer", c: "kb1__key--alt" }];
@@ -58,19 +60,16 @@
         });
         if (kbIdx >= kbKeys.length) kbIdx = kbKeys.length - 1;
         if (!kbIdx) kbIdx = 1;                                  // the first letter, not 123
-        kb.appendChild(acts); kb.appendChild(row);
-        kb.__acts = acts; kb.__sp = sp; kb.__del = del;
+        kb.appendChild(row);
         paintKb();
     }
     function paintKb() {
         if (!kb || !kbKeys.length) return;
         var on = zone === "kb" && !sysKb && TV.shell.focusOn() === "view";
         kbKeys.forEach(function (d, i) { d.classList.toggle("is-on", on && i === kbIdx && !kbDel); });
-        var k = kbKeys[kbIdx], acts = kb.__acts;
-        kb.__sp.classList.toggle("is-on", on && kbDel && kbAct === "space");
-        kb.__del.classList.toggle("is-on", on && kbDel && kbAct === "del");
-        acts.classList.toggle("is-shown", on);
-        if (k) acts.style.left = Math.max(0, k.offsetLeft + k.offsetWidth / 2 - 106) + "px";
+        spEl.classList.toggle("is-on", on && kbDel && kbAct === "space");
+        delEl.classList.toggle("is-on", on && kbDel && kbAct === "del");
+        acts.classList.toggle("is-shown", visible);
     }
     function kbPress() {
         var k = kbKeys[kbIdx] && kbKeys[kbIdx].__k;
@@ -291,7 +290,7 @@
         root.classList.toggle("is-results", si >= 0);
         paintKb();
         document.body.classList.toggle("in-results", si >= 0 && visible);
-        var y = realField ? 0 : 150;                      // the results start under the keyboard (a phone: under its field)
+        var y = realField ? 0 : 106;                      // the results start under the keyboard (a phone: under its field)
         // (2.0) a phone: the field stays where it is (going up, it ran under the clock), the list starts under it
         if (si >= 0) y = (TV.PORTRAIT ? 0 : 170 - 290) - (strips[si].root.offsetTop - strips[0].root.offsetTop);
         resIn.style.transform = "translateY(" + y + "px)";
