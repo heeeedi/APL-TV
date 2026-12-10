@@ -302,7 +302,7 @@ Back returns to where you were.
 
 | | |
 |---|---|
-| ![Space and Delete above the keys](docs/images/search-keys-above.jpg) The glass capsule with **Space** and **Delete**; **Up** from a letter goes to it (Delete here). | ![Space](docs/images/search-keys-space.jpg) **Left**: Space. OK adds one (never two in a row). |
+| ![Space and Delete in a glass capsule](docs/images/search-keys-capsule.jpg) The glass capsule with **Space** and **Delete**; **Up** from a letter goes to it (Delete here). | ![Space](docs/images/search-keys-space.jpg) **Left**: Space. OK adds one (never two in a row). |
 
 | | |
 |---|---|

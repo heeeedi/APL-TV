@@ -12,8 +12,8 @@
     var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data;
     var root, field, realField = null, results, resIn, strips = [], zone = "field", query = "", visible = false, first = "";
     var scope = "";                 // "": the main search; "live", "movies", "series": the quick search of that tab (only its row)
-    /* The one-row keyboard (a to z, left and right only). Up on a letter: the delete key floating above it. */
-    var kb, acts, spEl, delEl, kbKeys = [], kbIdx = 0, kbDel = false, kbAct = "del", kbLayer = 0, sysKb = false;     // kbDel: on the pair above the keys (Space, Delete); kbAct: which of the two
+    /* The one-row keyboard (a to z, left and right only). Up on a letter: the Space and Delete capsule at the end of the field. */
+    var kb, acts, spEl, delEl, kbKeys = [], kbIdx = 0, kbDel = false, kbAct = "del", kbLayer = 0, sysKb = false;     // kbDel: on the capsule at the end of the field (Space, Delete); kbAct: which of the two
     var LAYERS = [
         "abcdefghijklmnopqrstuvwxyz".split(""),
         "0123456789äöüßéèêàçñ".split("")
