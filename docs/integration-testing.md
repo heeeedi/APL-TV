@@ -228,3 +228,15 @@ For each step: the result (as expected or not), the app in front when it went wr
 ### Afterwards
 
 Delete `C:\dev\APL-Launcher\dist\apl-launcher-full-v*.wgt`. To go back to the releases: APL Launcher Setup › Install (launcher and APL TV), then turn the launcher's *Automatic updates* back on.
+
+## Run of 2026-12-11 (Christian, part 1 and 2 only)
+
+Git for Windows, Node 20, Python and Tizen Studio's CLI with a Samsung certificate profile (`APLPartner`) were already on this PC, so part 1 needed nothing new. Part 2 (test runner) ran as written: `16 passed, 0 failed` for `tizen`.
+
+WSL 2 was not installed, and setting it up needs admin rights and possibly a restart, so the full APL Launcher package (part 3's WSL build, needed for APL Overlay/APL Boot) was skipped for this run, on request — **section A (Home in APL TV) and B (At Power-On) were not tried**: both need the launcher's native side, which only the WSL build produces. APL TV builds and signs on Windows alone (`tools/build.ps1` only calls `tizen.bat package`, no TV Extensions or emulator needed), so that half was tried on the real screen instead of the emulator:
+
+- Built `apl-tv-v2.1.2-dev.wgt` from the merged branches (#10 + #11 on top of #12) and installed it on the S90H through Vetro (`build.ps1 -Install -Ip ... -Launch`) — installed and launched without errors.
+- Section C (Back Keeps Playing) was checked live on the screen (see the results table in the session report) rather than through section 4's emulator commands. Found a real bug this way: Back never sent a live channel or the Guide into the corner (always stopped instead), because `pipCan()` excluded `document.body.in-live`/`in-guide`, which stays set for the whole time such a channel is in fullscreen. The runner's "Back Keeps Playing ON" check for a live channel missed this, since it calls `TV.live.play()` directly without opening the Live tab first, so `in-live` was never set in the test. Fixed on #11's branch, retested live on the screen: works now.
+- C3's paused-film case (a single Back goes straight to the corner, no "hide the bar first" step) is VOD-only: `TV.player.state()` drives it (`app/js/osd.js`, the `cornerOnBack` check around line 1936), and live channels pause through the timeshift helper instead, so it cannot be driven through the test runner's synthetic live-only playlist. Read in the code rather than run.
+
+Before: a copy of the installed release (`apl-tv-v2.1.2.wgt`, from the GitHub release) was kept for rollback.
