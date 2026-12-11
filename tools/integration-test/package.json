@@ -1,0 +1,7 @@
+{
+  "name": "apl-tv-integration-test",
+  "private": true,
+  "description": "APL TV with APL Launcher's Home request and Back in the player, in Chromium (see docs/integration-testing.md)",
+  "scripts": { "test": "node run.js tizen" },
+  "devDependencies": { "playwright": "^1.49.0" }
+}
