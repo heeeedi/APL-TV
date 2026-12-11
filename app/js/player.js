@@ -70,32 +70,40 @@
             if (!mine() || !video.error) return;
             var why = "video error " + video.error.code + (video.error.message ? " " + video.error.message : "");
             TV.log(why);
-            // LG refuses some MPEG-TS streams (4K HEVC channels): the same channel in HLS goes through LG's
-            // own player, which reads them. Tried at once, and remembered for that channel.
-            if (TV.WEBOS && video.error.code === 4 && !started && !cur.opts._hls && /\.ts(\?|$)/i.test(cur.url)) {
-                var c = cur;
-                c.opts._hls = true;
-                // (2.0) a refusal of the provider (its answer read as a broken video) is said, not tried in HLS (above)
-                refusedFor(toHls(c.url), function (s) {
-                    if (cur !== c || c.failed) return;
-                    if (s) { TV.log("the provider refuses this stream (HTTP " + s + ")"); fail("HTTP " + s); return; }
-                    TV.log("LG refused this stream: trying it in HLS");
-                    rememberHls(c.url);
-                    open(toHls(c.url), c.opts, true);
-                });
-                return;
-            }
-            if (started || cur.opts.live) { reconnect(why); return; }
-            // (2.0) LG reads a refusal of the provider as a broken file ("Format error"): which one it is, is said
-            // (a computer's player too: a Steam Deck said "Format error" for every movie of an ended subscription, 401)
-            if ((TV.WEBOS || TV.DESKTOP) && video.error.code === 4) {
-                var cv = cur;
-                refusedFor(cv.url, function (s) { if (cur === cv && !cv.failed) emit("onError", s ? "HTTP " + s : why); }, true);
-                return;
-            }
-            emit("onError", why);
+            // (2.1, #97) a computer: a link that is not what its player was chosen for is first played the right way
+            if (deskRescue(why, video.error.code)) return;
+            videoFailed(why, video.error.code);
         });
         return video;
+    }
+    /* What a <video> error does (known: the HTTP status a computer's check of the link already found, deskRescue) */
+    function videoFailed(why, code, known) {
+        if (!cur || cur.failed) return;
+        // LG refuses some MPEG-TS streams (4K HEVC channels): the same channel in HLS goes through LG's
+        // own player, which reads them. Tried at once, and remembered for that channel.
+        if (TV.WEBOS && code === 4 && !started && !cur.opts._hls && /\.ts(\?|$)/i.test(cur.url)) {
+            var c = cur;
+            c.opts._hls = true;
+            // (2.0) a refusal of the provider (its answer read as a broken video) is said, not tried in HLS (above)
+            refusedFor(toHls(c.url), function (s) {
+                if (cur !== c || c.failed) return;
+                if (s) { TV.log("the provider refuses this stream (HTTP " + s + ")"); fail("HTTP " + s); return; }
+                TV.log("LG refused this stream: trying it in HLS");
+                rememberHls(c.url);
+                open(toHls(c.url), c.opts, true);
+            });
+            return;
+        }
+        if (started || cur.opts.live) { reconnect(why); return; }
+        // (2.0) LG reads a refusal of the provider as a broken file ("Format error"): which one it is, is said
+        // (a computer's player too: a Steam Deck said "Format error" for every movie of an ended subscription, 401)
+        if ((TV.WEBOS || TV.DESKTOP) && code === 4) {
+            var cv = cur;
+            if (known !== undefined) { emit("onError", known === 401 || known === 404 || known === 410 ? "HTTP " + known : why); return; }
+            refusedFor(cv.url, function (s) { if (cur === cv && !cv.failed) emit("onError", s ? "HTTP " + s : why); }, true);
+            return;
+        }
+        emit("onError", why);
     }
     /* What the <video> plays. On LG, a stream with several qualities (HLS, DASH) is told it may go up to
        4K and should start at the best quality (by default LG stops at 1080p and starts low). */
@@ -105,6 +113,24 @@
        live MPEG-TS stream (most IPTV channels) through mpegts.js, loaded with the page (desktop/build.js) */
     var desk = null;
     function deskStop() { detach(desk); desk = null; }
+    /* (2.1, #97) Which of the three a link goes to is read from its address (.m3u8, .ts, .mp4…). A link whose address
+       says nothing (a broadcaster's link that sends the player on to an HLS playlist, a panel's channel without an
+       extension) goes to mpegts.js when it is a channel, to the <video> when it is a movie; when that way finds
+       something else before any picture, the link is asked what it is (deskRescue) and the way that worked is
+       remembered for it (a short fingerprint, never the address), so it goes the right way at once next time. */
+    var WAYS = { hls: "hls.js", ts: "mpegts.js", file: "the video itself" };
+    function saysKind(url) { return !!adaptiveKind(url) || /\.(ts|mp4|m4v|mkv|webm|avi|mov|mp3|aac|m4a|flv)$/i.test(String(url).split(/[?#]/)[0]); }
+    function knownWay(url) { var w = (TV.load("deskWay", {}) || {})[fp(url)]; return WAYS[w] ? w : ""; }
+    function rememberWay(url, w) { var m = TV.load("deskWay", {}) || {}, k = Object.keys(m); if (k.length > 400) delete m[k[0]]; m[fp(url)] = w; TV.save("deskWay", m); }
+    function deskWay(url, opts) {
+        var H = global.Hls, M = global.mpegts, kind = adaptiveKind(url), w = !saysKind(url) && knownWay(url);
+        if (w === "hls" && !(H && H.isSupported())) w = "";
+        if (w === "ts" && !(M && M.isSupported())) w = "";
+        if (w) return w;
+        if (kind === "m3u8" && H && H.isSupported()) return "hls";
+        if ((opts.live || /\.ts(\?|$)/i.test(url)) && !kind && M && M.isSupported() && !/\.(mp4|mkv|webm|m4v|avi|mov)(\?|$)/i.test(url)) return "ts";
+        return "file";
+    }
     /* A source on a <video>: hls.js, mpegts.js or the file itself on a computer; LG's own options for an adaptive stream.
        Returns what detach() frees. Also used by the multiview's silent tiles (js/multiview.js). */
     function attach(v, url, opts, onErr) {
@@ -113,22 +139,22 @@
         while (v.firstChild) v.removeChild(v.firstChild);
         var kind = adaptiveKind(url);
         if (TV.DESKTOP) {
-            var H = global.Hls, M = global.mpegts;
-            if (kind === "m3u8" && H && H.isSupported()) {
+            var H = global.Hls, M = global.mpegts, way = deskWay(url, opts);
+            if (way === "hls") {
                 var h = new H(opts.small ? { maxBufferLength: 10, startLevel: -1, capLevelToPlayerSize: true, enableWorker: true, subtitleDisplay: false }
                                          : { maxBufferLength: 30, startLevel: -1, capLevelToPlayerSize: false, enableWorker: true });
                 h.on(H.Events.ERROR, function (ev, d) { if (d && d.fatal) { TV.log("hls.js: " + d.type + " " + d.details); onErr("HLS " + d.details); } });
                 h.loadSource(url); h.attachMedia(v);
-                return { hls: h };
+                return { way: way, hls: h };
             }
-            if ((opts.live || /\.ts(\?|$)/i.test(url)) && !kind && M && M.isSupported() && !/\.(mp4|mkv|webm|m4v|avi|mov)(\?|$)/i.test(url)) {
+            if (way === "ts") {
                 var p = M.createPlayer({ type: "mpegts", isLive: !!opts.live, url: url }, { enableWorker: true, liveBufferLatencyChasing: false, lazyLoad: false });
                 p.on(M.Events.ERROR, function (type, detail) { TV.log("mpegts.js: " + type + " " + detail); onErr("TS " + detail); });
                 p.attachMediaElement(v); p.load();
-                return { ts: p };
+                return { way: way, ts: p };
             }
             v.src = url;
-            return null;
+            return { way: way };
         }
         if (!TV.WEBOS || !kind) { v.src = url; return null; }
         var o = { option: {} };
@@ -147,7 +173,133 @@
     }
     function setSource(v, url, opts) {
         deskStop();
-        desk = attach(v, url, opts, function (msg) { emit("onError", msg); });
+        var d = desk = attach(v, url, opts, function (msg) { if (!deskRescue(msg, undefined, d)) emit("onError", msg); });
+    }
+    /* What a link is, from its answer (cut off as soon as it is known): the address it ends at after its redirects and
+       its type, else its first bytes. cb(way, status): "hls", "ts", "file", or "" when it does not say. */
+    function sniff(url, cb) {
+        var x = new XMLHttpRequest(), done = false, t = null;
+        function end(w) {
+            if (done) return;
+            done = true; clearTimeout(t);
+            var s = 0;
+            try { s = x.status; } catch (e) {}
+            try { x.abort(); } catch (e) {}
+            cb(w || "", s);
+        }
+        function byHead() {
+            var ct = String(x.getResponseHeader("Content-Type") || "").toLowerCase(), to = String(x.responseURL || url), path = to.split(/[?#]/)[0];
+            if (/mpegurl/.test(ct) || adaptiveKind(to) === "m3u8") return "hls";
+            if (/mp2t|mpegts/.test(ct) || /\.ts$/i.test(path)) return "ts";
+            if (/^(video|audio)\/(mp4|webm|x-matroska|matroska|quicktime|x-m4v|mpeg|mp3|aac|ogg)/.test(ct) || /\.(mp4|m4v|mkv|webm|mov)$/i.test(path)) return "file";
+            return "";
+        }
+        // (a text answer read byte by byte: each byte is a character, 0xF700 + the byte above 127)
+        function byBytes(all) {
+            var s = x.responseText || "";
+            if (s.length < 376 && !all) return null;
+            var b = function (i) { return s.charCodeAt(i) & 255; };
+            if (/^(\uF7EF\uF7BB\uF7BF)?\s*#EXTM3U/.test(s.slice(0, 64))) return "hls";
+            if (b(0) === 0x47 && (s.length < 189 || b(188) === 0x47)) return "ts";
+            if (s.slice(4, 8) === "ftyp" || (b(0) === 0x1A && b(1) === 0x45 && b(2) === 0xDF && b(3) === 0xA3)) return "file";
+            return "";
+        }
+        t = setTimeout(function () { end(""); }, 6000);
+        try {
+            x.open("GET", url, true);
+            x.overrideMimeType("text/plain; charset=x-user-defined");
+            x.onreadystatechange = function () {
+                if (done || x.readyState < 2) return;
+                if (x.status < 200 || x.status > 299) { end(""); return; }
+                var w = byHead();
+                if (w) { end(w); return; }
+                if (x.readyState >= 3) { var r = byBytes(x.readyState === 4); if (r !== null) end(r); }
+            };
+            x.onerror = function () { end(""); };
+            x.send();
+        } catch (e) { end(""); }
+    }
+    /* (2.1, #97) A computer, before any picture: mpegts.js found no MPEG-TS in the link ("FormatUnsupported"), the
+       <video> could not read it (error 4), or hls.js found no playlist there. When the link's address says nothing of
+       what it is, it is asked once (sniff), then played the way its answer says, if that way was not tried yet for
+       this video. The errors of the moment are held meanwhile (the <video> says the same failure after mpegts.js);
+       when nothing else can be tried, they go on as before. Returns true when it holds the failure. */
+    function deskRescue(why, code, d) {
+        var c = cur;
+        d = d || desk;
+        if (!TV.DESKTOP || useAv || !c || !d || d !== desk || !d.way || started || c.failed || d.sniffed) return false;
+        if (d.sniffing) { d.held.push([why, code]); return true; }
+        if (!/^https?:\/\//i.test(c.url) || saysKind(c.url)) return false;
+        var o = c.opts, tried = o._ways || (o._ways = { asked: 0 });
+        tried[d.way] = 1;
+        var wrong = d.way === "file" ? code === 4 : d.way === "ts" ? code === 4 || (code === undefined && /FormatUnsupported/.test(why)) : code === undefined && /manifestParsingError/.test(why);
+        // (asked twice at most for one video: its reconnections don't ask again and again)
+        if (!wrong || tried.asked >= 2) return false;
+        tried.asked++;
+        d.sniffing = true; d.held = [[why, code]];
+        TV.log("not for " + WAYS[d.way] + " (" + why + "): what the link answers decides");
+        sniff(c.url, function (w, status) {
+            if (cur !== c || desk !== d || c.failed) return;
+            d.sniffing = false; d.sniffed = true;
+            if (w && !tried[w]) {
+                TV.log("the link answers " + (w === "hls" ? "an HLS playlist" : w === "ts" ? "MPEG-TS" : "a file") + ": played with " + WAYS[w] + ", remembered for this link");
+                rememberWay(c.url, w);
+                open(c.url, o, false);
+                return;
+            }
+            TV.log("the link answers " + (w ? "what was tried (" + WAYS[w] + ")" : status && (status < 200 || status > 299) ? "HTTP " + status : "nothing clear") + ": nothing else to try");
+            var held = d.held;
+            d.held = [];
+            held.forEach(function (e) {
+                if (cur !== c || c.failed) return;
+                if (e[1] === undefined) emit("onError", e[0]);
+                else videoFailed(e[0], e[1], status);
+            });
+        });
+        return true;
+    }
+    /* (2.1) A computer: a server that only lets some players in gets the name it lets in, as Samsung's and Android's
+       players send it (core.js remembered it, or you gave it in the playlist's settings). The window sends it with that
+       server's requests, and to the addresses that server sends the player on to (desktop/main.js). */
+    var uaSent = {};
+    function deskUa(url) {
+        var A = global.APLDesktop, o = /^https?:\/\/[^\/?#]+/i.exec(String(url || "")), h = o && o[0].toLowerCase();
+        if (!TV.DESKTOP || !A || typeof A.userAgent !== "function" || !h) return;
+        var ua = (TV.uaFor && TV.uaFor(url)) || "";
+        if ((uaSent[h] || "") === ua) return;
+        uaSent[h] = ua;
+        try { A.userAgent(h, ua); TV.log(ua ? "this server's streams asked as " + ua : "this server's streams asked as APL TV again"); } catch (e) {}
+    }
+    /* (2.1, #96) A computer's Chromium has no decoder for Dolby Digital (AC-3, E-AC-3), DTS or TrueHD, and no switch
+       turns one on: a movie whose sound is only in those plays without sound, and those tracks are not even listed.
+       When a movie's picture has moved for three checks in a row (6 s) with no sound decoded at all, the next audio
+       track it lists is tried; with none left, it is said once, so nobody waits for a sound that won't come. Not for a
+       channel, and not while it waits, is paused or seeks. */
+    var soundSaid = "";
+    function deskSound() {
+        var c = cur, v = video;
+        if (!TV.DESKTOP || useAv || !c || !v || c.opts.live || c.sound === "ok" || v.paused || v.seeking || buffering) return;
+        var a = v.webkitAudioDecodedByteCount, p = v.webkitVideoDecodedByteCount, t = v.audioTracks, i, on = -1;
+        if (typeof a !== "number" || typeof p !== "number") { c.sound = "ok"; return; }
+        var s = c.sound;
+        if (!s) { c.sound = { a: a, p: p, at: v.currentTime, n: 0, tried: {} }; return; }
+        if (a > s.a) { c.sound = "ok"; return; }                     // sound decoded: nothing to do
+        if (p > s.p && v.currentTime !== s.at) s.n++;
+        s.p = p; s.at = v.currentTime;
+        if (s.n < 3 || s.said) return;
+        for (i = 0; t && i < t.length; i++) if (t[i].enabled) on = i;
+        s.tried[on] = 1;
+        for (i = 0; t && i < t.length; i++) if (!s.tried[i]) {
+            TV.log("no sound decoded from audio track " + (on + 1) + " of " + t.length + ": track " + (i + 1) + " tried");
+            htmlSelect("AUDIO", i);
+            s.n = 0;
+            return;
+        }
+        s.said = true;
+        if (soundSaid === c.url) return;                       // (said once for a movie, not again at each reconnection)
+        soundSaid = c.url;
+        TV.log("no sound decoded in 6 s of picture (" + (t ? t.length : 0) + " audio tracks the computer reads): its sound is in a format a computer does not play (Dolby Digital, DTS, TrueHD)");
+        TV.toast(TV.t("No sound on a computer for this video: its audio format (Dolby Digital, DTS…) is not supported there. It plays with sound on a TV."), true);
     }
     /* (2.0) The sound on or off without stopping the picture: the multiview gives the sound to another tile at once
        (a <video> on LG and computers, Android's player). Samsung's AVPlay has no such switch: false there. */
@@ -171,17 +323,28 @@
     }
 
     /* Picture Size (Settings > Playback, or the player's third button) */
-    var METHODS = { fit: "PLAYER_DISPLAY_MODE_LETTER_BOX", fill: "PLAYER_DISPLAY_MODE_FULL_SCREEN", auto: "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO" };
+    var METHODS = { fit: "PLAYER_DISPLAY_MODE_LETTER_BOX", fill: "PLAYER_DISPLAY_MODE_FULL_SCREEN", auto: "PLAYER_DISPLAY_MODE_AUTO_ASPECT_RATIO", zoom: "PLAYER_DISPLAY_MODE_ZOOM" };
+    /* (2.1.2) Zoom: the picture fills the whole screen of a phone, its edges cut off, as YouTube's pinch (Fill the Screen
+       stretches it). The phone apps' players from 2.1.2 do it (APLAndroid.canZoom: iOS past the 16:9 stage of a video
+       held sideways, Android's ExoPlayer); a page's own <video> with object-fit: cover. Elsewhere: Fit */
+    function canZoom() {
+        if (!useAv) return !!TV.PHONE;
+        try { return !!(global.APLAndroid && typeof APLAndroid.canZoom === "function" && APLAndroid.canZoom()); } catch (e) { return false; }
+    }
     function applyPicture() {
         var mode = METHODS[TV.pref("pictureMode")] ? TV.pref("pictureMode") : "fit";
+        // (2.1.2) the zoom fills a screen held sideways, as YouTube's: upright, a 16:9 picture cut to a tall screen would
+        // keep a third of it, so it is shown whole there and zooms again once turned (TV.turned below)
+        if (mode === "zoom" && (!canZoom() || TV.PORTRAIT)) mode = "fit";
         if (useAv) {
             try { av.setDisplayMethod(METHODS[mode]); } catch (e) {
                 TV.log("picture " + mode + ": " + e.message);
                 try { av.setDisplayMethod(METHODS.fit); } catch (e2) {}
             }
-        } else if (video) video.style.objectFit = mode === "fill" ? "fill" : "contain";
+        } else if (video) video.style.objectFit = mode === "fill" ? "fill" : mode === "zoom" ? "cover" : "contain";
     }
     function setPicture(mode) { TV.setPref("pictureMode", mode); if (cur) applyPicture(); }
+    if (TV.turned) TV.turned(function () { if (cur && TV.pref("pictureMode") === "zoom") applyPicture(); });
 
     function closeAv() {
         if (!useAv) return;
@@ -202,11 +365,20 @@
     /* The provider refused the connection (#27: an account for one screen, the stream just closed still counted by the
        provider for a while, at the next episode or after a stutter): longer waits, about a minute in all */
     var BUSY_DELAYS = [3000, 6000, 10000, 15000, 20000];
-    function refusedConn(why) { return /CONNECTION_FAILED|InvalidAccess|CONNECTION/i.test(String(why || "")); }
+    function refusedConn(why) {
+        var w = String(why || "");
+        /* (2.1.2) an iPhone names every network error CONNECTION_FAILED (ios Player.swift why): a channel or a film that
+           is not there (HTTP 404, no such file) is not a refusal, and is not tried again for a minute */
+        if (/CoreMediaErrorDomain -12938|NSURLErrorDomain -1100\b|HTTP 404/.test(w)) return false;
+        return /CONNECTION_FAILED|InvalidAccess|CONNECTION/i.test(w);
+    }
     /* #27 again: an episode left before its end (Next pressed), and the provider counted it some five minutes more. The
        next episode was refused, then every channel of that provider, until then; APL TV gave up after a minute. Right
-       after a video of the same server was left, a refusal is tried again for about five minutes, and said. */
-    var LEFT_DELAYS = [3000, 7000, 15000, 25000, 40000, 60000, 60000, 60000];
+       after a video of the same server was left, a refusal is tried again for about five minutes, and said.
+       (2.1.2) Only for a film or an episode, about two minutes, and not said while it tries: a live channel that did not
+       start right after another one said "your provider still counts the video you just left" and tried for five
+       minutes, when another channel played at once (an iPhone: its every network error looks like a refusal) */
+    var LEFT_DELAYS = [3000, 7000, 15000, 25000, 30000, 40000];
     var left = null;                                           // { host, at }: the last video that played, when it was closed
     function hostOf(u) { var m = /^https?:\/\/([^\/?#]+)/i.exec(String(u || "")); return m ? m[1].toLowerCase() : ""; }
     function noteLeft() { if (cur && started && !cur.failed && hostOf(cur.url)) left = { host: hostOf(cur.url), at: Date.now() }; }
@@ -239,12 +411,11 @@
         }
         // another address is waiting for this video (a replay's other format): given up at once, the other one is tried
         if (c.opts && c.opts.quickFail) { TV.log("not playing (" + why + "): its other address next"); fail(why); return; }
-        var held = refusedConn(why) && justLeft(c.url), list = held ? LEFT_DELAYS : refusedConn(why) ? BUSY_DELAYS : DELAYS;
+        var held = refusedConn(why) && !(c.opts && c.opts.live) && justLeft(c.url), list = held ? LEFT_DELAYS : refusedConn(why) ? BUSY_DELAYS : DELAYS;
         if (attempts >= list.length) { TV.log("giving up after " + attempts + " reconnections (" + why + ")"); fail(held ? "held " + why : why); return; }
         if (held && !c.heldSaid) {
             c.heldSaid = true;
-            TV.log("refused right after a video of this server was left: the provider may still count it, trying for about 5 minutes");
-            TV.toast(TV.t("Your provider still counts the video you just left. APL TV keeps trying for a few minutes."));
+            TV.log("refused right after a video of this server was left: the provider may still count it, trying for about 2 minutes");
         }
         var wait = list[attempts++];
         retrying = c;
@@ -268,6 +439,7 @@
         stallTimer = setInterval(function () {
             // hidden (another app, standby): the player is paused, no picture is expected (it reopened the channel in the background)
             if (!cur || !started || TV.pageHidden()) return;
+            if (TV.DESKTOP) deskSound();
             /* The spinner itself: on, without the picture moving, for 15 s (a movie 30 s), the stream is opened again,
                whatever the TV says. An LG UR7500 kept a channel "buffering" for good on a black screen while its
                player said the video was paused or seeking, which the check below leaves alone (#30). Never after
@@ -419,6 +591,7 @@
             return;
         }
         attempts = 0;
+        opts._ways = null;                                     // (a computer: the ways a link was tried, deskRescue)
         if (!opts.uhd && knownUhd(url)) opts.uhd = true;
         if (opts.uhd && TV.TIZEN && knownNoUhd(url)) { opts.uhd = false; opts._was4k = true; }
         if (TV.WEBOS && /\.ts(\?|$)/i.test(url) && knownHls(url)) { opts._hls = true; url = toHls(url); }
@@ -504,6 +677,7 @@
             applyPicture();
             lgListen(my);
             v.muted = muted;
+            deskUa(url);
             setSource(v, url, opts);
             // Where a movie starts again (if LG's own start time was not already used)
             if (opts.start && !opts.live) v.addEventListener("loadedmetadata", function once() {
@@ -616,7 +790,9 @@
         return video && !video.paused ? "PLAYING" : "PAUSED";
     }
     function pause() { userPaused = true; try { if (useAv) av.pause(); else { video.pause(); pausedReady(); } } catch (e) {} }
-    function resume() { userPaused = false; try { if (useAv) av.play(); else video.play(); } catch (e) {} }
+    // (2.1.2) the page's video: its play() answers later, a pause or another video before that is not an error (#113's log)
+    function quietPlay() { var p = video.play(); if (p && p.catch) p.catch(function () {}); }
+    function resume() { userPaused = false; try { if (useAv) av.play(); else quietPlay(); } catch (e) {} }
     function toggle() { if (state() === "PLAYING") { pause(); return false; } resume(); return true; }
     function position() { return lastTime / 1000; }
     function duration() {
@@ -906,7 +1082,8 @@
             } catch (e) {}
         }
         var master = c.opts._master || c.url;
-        if (adaptiveKind(master) !== "m3u8") return Promise.resolve(null);
+        // (2.1) a computer: a link without .m3u8 that hls.js plays (deskRescue) has its qualities too
+        if (adaptiveKind(master) !== "m3u8" && !(TV.DESKTOP && !saysKind(master) && knownWay(master) === "hls")) return Promise.resolve(null);
         var got = qCache[master] !== undefined ? Promise.resolve(qCache[master]) : readMaster(master).then(function (l) { qCache[master] = l; return l; });
         return got.then(function (l) {
             if (!l || cur !== c) return null;
@@ -1005,13 +1182,13 @@
         } else if (!document.hidden && cur && video && TV.WEBOS) {
             // Back in front on LG: a channel starts again live, a movie goes on where it was
             if (cur.opts.live) open(cur.url, cur.opts, true);
-            else { try { video.play(); } catch (e) {} }
+            else { try { quietPlay(); } catch (e) {} }
         }
     });
 
     TV.player = {
         play: play, stop: stop, state: state, pause: pause, resume: resume, toggle: toggle, position: position, duration: duration, seekTo: seekTo,
-        tracks: tracks, currentTrack: currentTrack, selectTrack: selectTrack, subtitlesOff: subtitlesOff, subtitleDelay: subtitleDelay, setRect: setRect, setPicture: setPicture,
+        tracks: tracks, currentTrack: currentTrack, selectTrack: selectTrack, subtitlesOff: subtitlesOff, subtitleDelay: subtitleDelay, setRect: setRect, setPicture: setPicture, canZoom: canZoom,
         current: function () { return cur; }, isBuffering: function () { return buffering; }, FULL: FULL, native: useAv,
         backAt: function () { return backAt; },
         canSpeed: canSpeed, setSpeed: setSpeed, speed: function () { return speed; },

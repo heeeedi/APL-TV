@@ -205,16 +205,24 @@
         }).then(function (r) {
             if (!r) return null;
             out.movies.cats = catList(r[0], src.id, "movie");
+            var byDate = [];
             return eachSliced(r[1], function (m) {
                 if (!m || S.isSeparator(m.name)) return;
                 var t = S.title(m.name), tm = parseInt(m.tmdb || m.tmdb_id, 10);
+                if (yearOf(m.year || m.releaseDate || m.release_date)) byDate.push(out.movies.items.length);
                 out.movies.items.push({
                     // the provider's year first, then one in the name (#60); its TMDB id kept, to tell a remake of the same name (#61)
                     id: src.id + "|m" + m.stream_id, src: src.id, sid: m.stream_id, kind: "movie", name: m.name, title: t.title !== m.name ? t.title : undefined, year: yearOf(m.year || m.releaseDate || m.release_date) || t.year,
                     tmdb: tm > 0 ? tm : undefined,
                     poster: m.stream_icon || "", cat: catKey(m.category_id), rating: parseFloat(m.rating) || 0, added: parseInt(m.added, 10) || 0, ext: one(m.container_extension) || "mp4"
                 });
-            }).then(function () { return true; });
+            }).then(function () {
+                // (2.1.2) the provider's year said for every film: the name's own year, if it has one, instead
+                var it = out.movies.items, before = byDate.map(function (i) { return it[i].year; });
+                dropAddedYear(it, byDate, "xtream movies");
+                byDate.forEach(function (i, n) { if (!it[i].year && before[n]) { var ty = S.title(it[i].name).year; if (ty) it[i].year = ty; } });
+                return true;
+            });
         }).then(function (go) {
             if (!go) return null;
             progress(T("Loading series…"));
@@ -222,9 +230,11 @@
         }).then(function (r) {
             if (!r) return out;
             out.series.cats = catList(r[0], src.id, "series");
+            var byDate = [];
             return eachSliced(r[1], function (s) {
                 if (!s || S.isSeparator(s.name)) return;
                 var t = S.title(s.name), y = t.year || parseInt(String(s.releaseDate || s.release_date || "").slice(0, 4), 10) || 0;
+                if (!t.year && y) byDate.push(out.series.items.length);
                 out.series.items.push({
                     id: src.id + "|s" + s.series_id, src: src.id, seriesId: s.series_id, kind: "series", name: s.name, title: t.title !== s.name ? t.title : undefined, year: y,
                     poster: s.cover || "", cat: catKey(s.category_id), rating: parseFloat(s.rating) || 0,
@@ -232,7 +242,7 @@
                     // the helper sends the first picture alone (2.0.3), the provider a list
                     backdrop: (Array.isArray(s.backdrop_path) ? s.backdrop_path[0] : s.backdrop_path) || undefined
                 });
-            }).then(function () { return out; });
+            }).then(function () { dropAddedYear(out.series.items, byDate, "xtream series"); return out; });   // (2.1.2)
         });
     }
 
@@ -244,7 +254,7 @@
        end). */
     var loading = {};            // source id -> { text, share } while a Stalker portal loads
     function count(c) { return c ? (c.movies && c.movies.items ? c.movies.items.length : 0) + (c.series && c.series.items ? c.series.items.length : 0) : 0; }
-    function loadStalker(src, progress, onFirst, liveOnly) {
+    function loadStalker(src, progress, onFirst, liveOnly, prev, old) {
         if (!TV.stalker) return Promise.reject(new Error("no Stalker support"));
         var out = { id: src.id, v: CATALOG_V, at: Date.now(), type: "stalker", live: { cats: [], chans: [] }, movies: { cats: [], items: [] }, series: { cats: [], items: [] }, failed: {} };
         var before = count(cats[src.id]), savedN = 0, timer = null;
@@ -265,7 +275,7 @@
             if (onFirst) onFirst(c);
             snap();
             timer = setInterval(snap, 3 * 60000);
-        }, liveOnly);
+        }, liveOnly, prev, old);
         p.then(function () { clearInterval(timer); delete loading[src.id]; }, function () { clearInterval(timer); delete loading[src.id]; });
         return p;
     }
@@ -386,6 +396,10 @@
     /* ---------- the merged catalog ---------- */
     var cats = {};               // source id -> catalog
     var merged = null;
+    /* (2.1.2) which catalog the lists are made from: a list asked before the catalog changed (a playlist added, refreshed)
+       and found after it is thrown away and made again. Top 100, the genres and the trends of the series stayed empty
+       after a playlist was added (an iPhone, the Android phone emulator): made from the index of before, then kept */
+    var listGen = 0;
     var listeners = [];
     function onChange(fn) { listeners.push(fn); }
     var listGen = 0;                 // bumped when the catalog or what is hidden changes: the kept lists (newest) are made again
@@ -445,6 +459,7 @@
         merged = m;
         applyOff();
         groupCache = {}; idxCache = {}; topLists = {}; genreLists = {}; trendLists = {}; oldMovies = null; refIndex = null;
+        listGen++; idxWaiting = {}; topLoading = {}; trendLoading = {}; genreLoading = {};
         verIndex = null; TV.uncalm(verWarm); verWarm = TV.calm(function () { warmVersions(m); }, 4000);
         fire("catalog");
     }
@@ -474,6 +489,7 @@
        newest titles of every category are in, and the rest arrives in the background. */
     function loadSource(src, progress, early, liveOnly) {
         if (behind[src.id]) return behind[src.id];
+        if (src.type === "stalker" && !liveOnly && newOnly(src)) return loadFull(src, progress, false, true);
         if (!early || src.type !== "stalker") return loadFull(src, progress, liveOnly);
         return new Promise(function (resolve, reject) {
             var first = false, done = null;
@@ -510,8 +526,15 @@
             done.then(function (c) { delete behind[src.id]; if (!first) resolve(c); }, function (e) { delete behind[src.id]; reject(e); });
         });
     }
-    function loadFull(src, progress, liveOnly) {
-        return (src.type === "xtream" ? loadXtream(src, progress, liveOnly) : src.type === "stalker" ? loadStalker(src, progress, null, liveOnly && hasVod(cats[src.id])) : isMedia(src) ? loadMedia(src, progress) : loadM3U(src, progress)).then(function (c) { return took(src, c); }, function (e) {
+    /* (2.1.1, #84) A big Stalker portal whose movies and series all came before: Refresh Now and the refreshes bring its
+       new titles only (js/stalker.js newPages), in a few hundred pages instead of thousands, the ones from before kept.
+       Read in full again only when unfinished or of an older shape. */
+    function newOnly(src) {
+        var c = cats[src.id];
+        return hasVod(c) && !c.unfinished && (c.v || 1) >= CATALOG_V && count(c) >= 20000;
+    }
+    function loadFull(src, progress, liveOnly, upd) {
+        return (src.type === "xtream" ? loadXtream(src, progress, liveOnly) : src.type === "stalker" ? loadStalker(src, progress, null, liveOnly && hasVod(cats[src.id]), upd ? cats[src.id] : null, cats[src.id]) : isMedia(src) ? loadMedia(src, progress) : loadM3U(src, progress)).then(function (c) { return took(src, c); }, function (e) {
             updateSource(src.id, { error: e.message });
             throw e;
         });
@@ -525,6 +548,7 @@
         var vodKept = !!(c.keptVod && prev);
         if (vodKept) { c.movies = prev.movies; c.series = prev.series; }      // a refresh of the channels only (liveOnly)
         delete c.keptVod;
+        delete c.newOnly;
         ["movies", "series"].forEach(function (k) {
             var had = prev && prev[k] && prev[k].items && prev[k].items.length || 0;
             if (failed[k] || (had >= 50 && !c[k].items.length && src.type !== "stremio")) {
@@ -1626,7 +1650,7 @@
     function titleIndex(kind) {
         if (idxCache[kind]) return Promise.resolve(idxCache[kind]);
         if (idxWaiting[kind]) return idxWaiting[kind];
-        var t0 = Date.now();
+        var t0 = Date.now(), g = listGen;
         idxWaiting[kind] = new Promise(function (resolve) {
             var items = merged ? merged[kind].items : [], idx = new Map(), i = 0;
             (function step() {
@@ -1638,8 +1662,8 @@
                     if (v === undefined) idx.set(h, x); else if (Array.isArray(v)) v.push(x); else idx.set(h, [v, x]);
                 }
                 if (i < items.length) { setTimeout(step, 0); return; }
-                idxCache[kind] = idx; delete idxWaiting[kind];
-                TV.log("index " + kind + ": " + items.length + " titles in " + (Date.now() - t0) + " ms");
+                if (g === listGen) { idxCache[kind] = idx; delete idxWaiting[kind]; }
+                TV.log("index " + kind + ": " + items.length + " titles in " + (Date.now() - t0) + " ms" + (g === listGen ? "" : " (an older catalog: not kept)"));
                 resolve(idx);
             })();
         });
@@ -1669,7 +1693,8 @@
         if (!x || virtKept[id]) return;
         var k = Object.keys(virtKept);
         if (k.length > 300) delete virtKept[k[0]];
-        virtKept[id] = { src: x.src, kind: x.kind, name: x.name, title: x.title, year: x.year, tmdb: x.tmdb, seriesId: x.seriesId, sid: x.sid, url: x.url, _ref: x._ref };
+        virtKept[id] = { src: x.src, kind: x.kind, name: x.name, title: x.title, year: x.year, tmdb: x.tmdb, seriesId: x.seriesId, sid: x.sid, url: x.url, _ref: x._ref,
+                         poster: /^https?:/.test(x.poster || "") ? x.poster : undefined };          // (2.1.1) an addon's picture kept too
         TV.save("virtItems", virtKept);
     }
     function virtualById(id) {
@@ -1677,7 +1702,7 @@
         var k = virtKept[id];
         if (!k || !TV.stremio || !TV.stremio.account()) return null;
         var x = {}; Object.keys(k).forEach(function (f) { x[f] = k[f]; });
-        x.id = id; x.virtual = true; x.poster = ""; x.cat = x.src + ":tmdb"; x.rating = 0; x.added = 0;
+        x.id = id; x.virtual = true; x.poster = k.poster || ""; x.cat = x.src + ":tmdb"; x.rating = 0; x.added = 0;
         virt[id] = x;
         return x;
     }
@@ -1699,14 +1724,19 @@
             list.forEach(function (r) {
                 var kt = titleKey(r.t), ko = titleKey(r.o);
                 var cands = idxFind(idx, kt).concat(ko !== kt ? idxFind(idx, ko) : []), hits = [];
+                var later = [];
                 cands.forEach(function (x) {
                     if (used[x.id]) return;
+                    // (2.1.2) a series whose provider gives a later year (its last season, the day it was added): kept aside,
+                    // taken when no copy of the right year is there
+                    if (r.y && x.year && kind === "series" && x.year > r.y + 1 && !(r.id && x.tmdb && +x.tmdb !== +r.id)) { later.push(x); return; }
                     if (r.y && x.year && Math.abs(x.year - r.y) > 1) return;
                     // the provider says which TMDB title it is: another film of the same name is not this one (#61: Lady and
                     // the Tramp of 1955 opened the 2019 remake from its director's row)
                     if (r.id && x.tmdb && +x.tmdb !== +r.id) return;
                     used[x.id] = 1; hits.push(x);
                 });
+                if (!hits.length && later.length) later.forEach(function (x) { if (!used[x.id]) { used[x.id] = 1; hits.push(x); } });
                 if (!hits.length) {
                     if (only) return;
                     var v = virtualOf(kind, r, asked < ASK_PER_LIST);
@@ -1736,9 +1766,11 @@
         var k = kind + ":" + gid;
         if (genreLists[k]) return Promise.resolve(genreLists[k]);
         if (genreLoading[k]) return genreLoading[k];
+        var g = listGen;
         genreLoading[k] = TV.meta.genreTitles(kind === "movies" ? "movie" : "tv", gid).then(function (list) {
             listSrc["genre|" + k] = { kind: kind, list: list };
             return findTitles(kind, list).then(function (found) {
+                if (g !== listGen) return genreItems(kind, gid, quiet);                   // (2.1.2) the catalog changed meanwhile
                 if (/^x:kids/.test(gid)) found.forEach(function (x) { kidKeys[hideKey(x)] = 1; });     // (2.0) a kids profile's titles
                 genreLists[k] = oneCardPerTitle(found);
                 delete genreLoading[k];
@@ -1755,6 +1787,21 @@
        name has no year), then all the others, newest first. */
     var CLASSIC_UNTIL = 1975, oldMovies = null;
     function yearOf(v) { var y = parseInt(String(v || "").slice(0, 4), 10); return y > 1880 && y <= new Date().getFullYear() + 1 ? y : 0; }
+    /* (2.1.2) Some providers give every title the same year: the day it was added or changed, not its own (all the series
+       of 2026 on an iPhone's playlist). Shown under each card, and Top 100, the genres and the trends found none of them
+       (TMDB's Breaking Bad of 2008 is not a series of 2026). For every kind of playlist (Xtream, Stalker): one year held
+       by more than 60 % of the titles whose year came from the provider (not from their name) is left out.
+       idx: the places in items of those titles */
+    function dropAddedYear(items, idx, what) {
+        if (idx.length < 50) return;
+        var count = {}, best = 0, bestY = 0;
+        idx.forEach(function (i) { var y = items[i].year; if (!y) return; count[y] = (count[y] || 0) + 1; if (count[y] > best) { best = count[y]; bestY = y; } });
+        // only a recent year can be a day of adding: a playlist of old films kept by year stays as it is
+        if (best <= idx.length * 0.6 || bestY < new Date().getFullYear() - 1) return;
+        idx.forEach(function (i) { if (items[i].year === bestY) items[i].year = 0; });
+        TV.log(what + ": " + best + " of " + idx.length + " say " + bestY + " (the day they were added, not their own year): left out");
+    }
+    TV.dropAddedYear = dropAddedYear;
     function classicMovies(part, ok) {
         var famous = genreLists["movies:x:classic"], seen = {}, out = [];
         if (!famous) genreItems("movies", "x:classic");
@@ -1771,9 +1818,11 @@
 
     /* Your Stremio addons play new titles of these lists: the lists are made again (in place, no "finding…" on screen) */
     function remakeLists() {
+        var g = listGen;
         Object.keys(listSrc).forEach(function (key) {
             var s = listSrc[key], parts = key.split("|"), what = parts[0], k = parts.slice(1).join("|");
             findTitles(s.kind, s.list).then(function (found) {
+                if (g !== listGen) return;
                 if (what === "genre") genreLists[k] = oneCardPerTitle(found);
                 else if (what === "trend") trendLists[k] = oneCardPerTitle(found);
                 else if (what === "top") topLists[k] = oneCardPerTitle(found);
@@ -1789,12 +1838,14 @@
         if (topLists[kind]) return topLists[kind];
         if (!topLoading[kind] && TV.meta && TV.meta.enabled()) {
             topLoading[kind] = true;
+            var g = listGen;
             TV.meta.topRated(kind === "movies" ? "movie" : "tv").then(function (list) {
                 var m = kind === "movies" ? 3000 : 1000, C = 7.0;
                 list.forEach(function (r) { r.wr = (r.v * r.n + C * m) / (r.n + m); });
                 list.sort(function (a, b) { return b.wr - a.wr; });
                 listSrc["top|" + kind] = { kind: kind, list: list };
                 return findTitles(kind, list).then(function (found) {
+                    if (g !== listGen) { fire("top"); return; }                        // (2.1.2) made again from the new catalog
                     // One card per title: its other versions (another language, 4K…) behind it
                     var byRef = {}, reps = [];
                     found.forEach(function (x) {
@@ -1817,9 +1868,11 @@
         if (trendLists[kind]) return trendLists[kind];
         if (!trendLoading[kind] && TV.meta && TV.meta.enabled()) {
             trendLoading[kind] = true;
+            var g = listGen;
             TV.meta.trending(kind === "movies" ? "movie" : "tv").then(function (list) {
                 listSrc["trend|" + kind] = { kind: kind, list: list };
                 return findTitles(kind, list).then(function (found) {
+                    if (g !== listGen) { fire("trend"); return; }                      // (2.1.2) made again from the new catalog
                     trendLists[kind] = oneCardPerTitle(found);
                     trendLoading[kind] = false;
                     TV.log("trending " + kind + ": " + trendLists[kind].length + " in the catalog, from " + list.length + " TMDB titles");
@@ -2071,7 +2124,7 @@
         isHidden: isHidden, setHidden: setHidden, kidsPick: kidsPick, setKidsPick: setKidsPick, kidsChosen: kidsChosen, preferVersion: preferVersion, setCatOff: setCatOff, setGroupOff: setGroupOff, groupLabel: groupLabel, editData: editData, renameChannel: renameChannel, applyPhoneEdit: applyPhoneEdit, offGroups: offGroups, offCats: offCats, hiddenList: hiddenList, unhide: unhide, isChanHidden: isChanHidden, setChanHidden: setChanHidden, hiddenChanList: hiddenChanList, unhideChan: unhideChan, versionKey: versionKey,
         buildThemes: buildThemes, checkTheme: checkTheme, themesOn: themesOn, catNameHidden: catNameHidden,
         itemsIn: itemsIn, versionsOf: versionsOf, vodUrl: vodUrl, vodInfo: vodInfo, seriesInfo: seriesInfo, search: search,
-        xApi: xApi, parseM3U: parseM3U, pack: pack, unpack: unpack, findTitles: findTitles, titleIndex: titleIndex, genreItems: genreItems, addVirtual: addVirtual,
+        xApi: xApi, parseM3U: parseM3U, pack: pack, unpack: unpack, findTitles: findTitles, titleIndex: titleIndex, genreItems: genreItems, addVirtual: addVirtual, keepVirtual: keepVirtual,
         genreReady: function (kind, gid) { return !!genreLists[kind + ":" + gid]; }, topReady: function (kind) { return !!topLists[kind]; }
     };
 })(window);
