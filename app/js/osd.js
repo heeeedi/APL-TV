@@ -130,6 +130,10 @@
         stillFor = stillOk() ? stillFor + 1 : 0;
         if (stillFor >= 3) stillGo();
     }
+    /* (2.1.3) The pages under a full-screen video are not seen (css/tv.css: .is-fullscreen .top, .views and .detail at
+       opacity 0): the top bar's clock, written when the minute changes (js/ui.js), brought the page back every minute
+       ("shown again after 58 s (change: #clock.status__clock childList)", crash reports #117 and #123) */
+    function under(t) { return document.body.classList.contains("is-fullscreen") && !!t.closest("#top, #views, .detail"); }
     function stillGo() {
         stillFor = 0;
         if (!stillObs) stillObs = new MutationObserver(function (list) {
@@ -139,7 +143,7 @@
                 if (list[i].type === "attributes" && list[i].oldValue === t.getAttribute(list[i].attributeName)) continue;
                 if (t && t.nodeType !== 1) t = t.parentNode;
                 // the hidden bar's own time and clock change by themselves: anything else is shown, the page comes back
-                if (!t || !t.closest || !t.closest(".osd__bar, .osd__clock, .osd__shade")) {
+                if (!t || !t.closest || !t.closest(".osd__bar, .osd__clock, .osd__shade") && !under(t)) {
                     stillEnd("change: " + (t ? (t.id ? "#" + t.id : "") + "." + String(t.className || t.nodeName).split(" ").slice(0, 2).join(".") + " " + list[i].type + (list[i].attributeName ? " " + list[i].attributeName : "") : "?"));
                     return;
                 }
@@ -1298,6 +1302,15 @@
                     TV.player.play(a.url, popts);
                     return;
                 }
+                // (2.1.3) a playlist with backup servers: the same video from the next one
+                var again = vod === o && !/^HTTP 401|^held |DECOD|FORMAT_UNSUPPORTED|NOT_SUPPORTED|^CODECS/i.test(String(e)) && TV.data.urlAgain && TV.data.urlAgain(o.item, o.urlNow || o.url, o.srvTried = o.srvTried || {});
+                if (again) {
+                    o.urlNow = again;
+                    TV.toast(T("{name}: its server doesn't answer, a backup server is tried", { name: (TV.data.sourceOf(o.item) || {}).name || "" }), true);
+                    stateBox.classList.add("is-on"); errBox.classList.remove("is-on");
+                    TV.player.play(again, popts);
+                    return;
+                }
                 // a format the screen cannot decode (HEVC 10-bit on a small Android box, an old Samsung…)
                 var dec = /DECOD|FORMAT_UNSUPPORTED|NOT_SUPPORTED/i.test(String(e));
                 // refused right after a video of the same provider was left (#27: Next pressed before the end)
@@ -1305,6 +1318,8 @@
                 if (/^held /.test(String(e))) { error(T("This video cannot be played."), String(e), T("With an account for one screen, wait a few minutes, then try again.")); return; }
                 // (2.0) refused by the provider (an account that ended: js/player.js refusedFor)
                 if (/^HTTP 401/.test(String(e))) { error(T("Your provider refuses this video."), String(e), T("Your subscription may have ended: check it with your provider.")); return; }
+                var ck = TV.player.codecInfo && TV.player.codecInfo(e);
+                if (ck) { error(T("This video can't play on a computer."), String(e), codecHint(ck)); return; }
                 error(dec ? T("This screen cannot decode this video.") : T("This video cannot be played."), String(e),
                       dec ? T("Try another version of it, if there is one.") : T("Try again later, or try another version if there is one."));
             }
@@ -1684,9 +1699,11 @@
        nor from Live TV or the Guide, whose pages already show the picture beside the list. */
     var PIP = [1296, 708, 576, 324], pip = false, pipEl = null, pipCss = null, vodOpts = null, pipShown = 0;
     var PIP_LAYERS = [".bg", ".views", ".detail", ".match", ".sfav", ".scal", ".person", ".sheet"];
-    function pipCan() {
+    /* anywhere: also from Live TV and the Guide (Back Keeps Playing); the player's Picture in Picture button stays
+       away from them, where the picture already sits beside the list */
+    function pipCan(anywhere) {
         var b = document.body.classList;
-        return open && !pip && !TV.PHONE && !TV.PORTRAIT && !b.contains("in-live") && !b.contains("in-guide") && !(TV.multiview && TV.multiview.isOpen());
+        return open && !pip && !TV.PHONE && !TV.PORTRAIT && (anywhere || (!b.contains("in-live") && !b.contains("in-guide"))) && !(TV.multiview && TV.multiview.isOpen());
     }
     // bottom right of the picture's whole size (a computer's window can be wider than 16:9: js/player.js FULL)
     function pipRect() { var F = TV.player.FULL, w = 576, h = 324, m = 48; PIP = [F[0] + F[2] - w - m, F[1] + F[3] - h - m, w, h]; return PIP; }
@@ -1723,7 +1740,7 @@
         pipEl.classList.toggle("is-paused", st === "PAUSED");
     }
     function pipStart() {
-        if (!pipCan()) return;
+        if (!pipCan(true)) return;
         closePop(true); hideBar(); clearTimeout(nextTimer);
         if (pauseOn) hidePause();
         root.classList.remove("has-list");
@@ -1762,6 +1779,10 @@
         TV.log("pip: full screen again");
     }
     function pipEnd() { if (pip) finish(); }
+    /* (2.2) Settings › Playback › Back Keeps Playing (off by default): Back in the player sends the movie or channel into
+       the corner, the pages usable beside it; ⏹ closes it. Not where the corner can't be (Live TV and the Guide already
+       show the picture beside the list, multiview, a phone). */
+    function cornerOnBack() { return TV.pref("backToCorner") === true && pipCan(true); }
     // a computer's window made bigger or smaller: the corner follows its new bottom right
     global.addEventListener("resize", function () {
         if (pip) setTimeout(function () { if (!pip) return; pipRect(); pipHole(true); pipFrame(true); TV.player.setRect(PIP); }, 80);
@@ -1793,6 +1814,13 @@
     });
 
     /* ---------- shared ---------- */
+    /* (2.1.3, #97) What a computer can't decode in a stream, by its name (js/player.js codecInfo) */
+    function codecHint(f) {
+        return f.picture && f.sound ? T("Its picture is in {picture} and its sound in {sound}, formats this computer can't play. It plays on a TV.", f)
+             : f.sound ? T("Its sound is in {sound}, a format this computer can't play. It plays on a TV.", f)
+             : f.picture ? T("Its picture is in {picture}, a format this computer can't decode. It plays on a TV.", f)
+             : T("Its format can't be played on this computer. It plays on a TV.");
+    }
     function error(title, detail, hint) {
         if (pip) { TV.toast(title, true); finish(); return; }
         errBox.innerHTML = "<h3>" + esc(title) + "</h3><p>" + esc(hint || T("Try another channel, or try again later.")) + (detail ? "<br><small style='opacity:.6'>" + esc(detail) + "</small>" : "") + "</p>";
@@ -1862,6 +1890,8 @@
         if (tsh && code === K.STOP) { tsLive(); return; }
         if (tsh && code === K.UP) { zone = "icons"; iconIndex = 0; TV.sound.tick(); drawLive(); show(0); return; }
         if (code === K.RW && tsOn()) { TV.toast(T("Pause the channel first: APL TV keeps it from that moment.")); return; }
+        // paused live TV: another channel would lose what was kept, the first press only warns
+        if ((code === K.DOWN || code === K.CH_UP || code === K.CH_DOWN || code === K.PREV_CH || code === K.PREV) && tsAsk(code)) return;
         switch (code) {
             // CH+ and CH- as on every TV: the next and the previous channel. The arrows go up and down the list, or (#63:
             // Settings > Up Arrow: Next Channel) Up to the next channel, as on many remotes
@@ -1878,9 +1908,23 @@
             case K.CH_LIST: openList(); return;
         }
         if (TV.isBack(code)) {
-            if (shown) { hideBar(); return; }
+            if (shown && !tsArmed(code)) { hideBar(); return; }
+            if (cornerOnBack()) { pipStart(); return; }        // the corner keeps the paused channel
+            if (tsAsk(code)) return;
             finish();
         }
+    }
+    /* Paused live TV (timeshift): leaving it or another channel loses what was kept. The first such press only warns;
+       the same key again within 3 s does it. */
+    var tsWarn = { code: 0, at: 0 };
+    function tsArmed(code) { return !!tsh && tsWarn.code === code && Date.now() - tsWarn.at <= 3000; }
+    function tsAsk(code) {
+        if (!tsh) return false;
+        if (tsArmed(code)) { tsWarn.at = 0; return false; }
+        tsWarn = { code: code, at: Date.now() };
+        drawLive(); show();
+        TV.toast(T("The paused programme will be lost. Press again to continue."));
+        return true;
     }
     function vodKey(code) {
         var d = TV.digit(code), shown = root.classList.contains("is-shown");
@@ -1927,6 +1971,8 @@
         }
         if (TV.isBack(code)) {
             if (scrub) { cancelSeek(); return; }
+            // (2.2) Settings › Playback › Back Keeps Playing: into the corner, nothing stops (the bar first goes, as now)
+            if (cornerOnBack()) { if (shown && TV.player.state() !== "PAUSED") { hideBar(); return; } pipStart(); return; }
             /* (2.0) Back with nothing on the screen no longer leaves at once: the bar shows and says so; Back again
                within 3 s leaves (a press by mistake stopped the movie) */
             if (Date.now() - backArmed <= 3000) { backArmed = 0; finish(); return; }
@@ -2264,13 +2310,15 @@
     };
 
     TV.osd = {
-        live: live, vod: vodPlay, isOpen: function () { return open && !pip; }, tap: liveTap, leave: function () { if (open) finish(); }, screenNav: screen, buffering: buffering, error: error, number: number,
+        live: live, vod: vodPlay, isOpen: function () { return open && !pip; }, tap: liveTap, leave: function () { if (open) finish(); }, screenNav: screen, buffering: buffering, error: error, codecHint: codecHint, number: number,
         close: function () { if (open) finish(); }, current: function () { return ch; }, voice: voice,
         // (2.0) picture in picture: playing() is true in the corner too (isOpen() is the full screen player only)
         playing: function () { return open; }, pipYield: pipYield,
         // (2.0) js/party.js: the movie or episode playing ({ item, ep }), in the corner too
         vodNow: function () { return open && mode === "vod" && vod ? { item: vod.item, ep: vod.ep || null } : null; },
-        pip: { on: function () { return pip; }, full: pipFull, end: pipEnd, title: pipTitle }
+        pip: { on: function () { return pip; }, full: pipFull, end: pipEnd, title: pipTitle,
+               // (2.2) APL Launcher's Home (js/app.js homeKey): into the corner when it can; false when it can't
+               start: function () { pipStart(); return pip; } }
     };
     TV.subtitles = { options: SUB, apply: applySubStyle, sample: sampleSub, hash: osSum, speed: speedFactor, parse: parseSubs };
     // (2.1, #92) Swedish, Danish, Norwegian, Finnish, Greek, Romanian, Hungarian, Czech, Hebrew and Ukrainian too; then Icelandic,

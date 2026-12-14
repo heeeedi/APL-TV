@@ -163,7 +163,7 @@ final class Helper {
     }
 
     private static final class Req {
-        String method, path, query = "", origin = null, lang = "", remote = "", range = null;
+        String method, path, query = "", origin = null, lang = "", remote = "", range = null, ua = null;
         Map<String, String> q = new HashMap<>();
         byte[] body = new byte[0];
         boolean sent = false;          // the answer has begun (relay): an error after that can only cut it
@@ -200,6 +200,7 @@ final class Helper {
                 else if (k.equals("origin")) r.origin = v;
                 else if (k.equals("accept-language")) r.lang = v;
                 else if (k.equals("range")) r.range = v;
+                else if (k.equals("user-agent")) r.ua = v;           // (2.1.4) passed on by proxy()
             }
             if (length > 0 && length <= 8000000) {          // the phone editor's playlist, sealed: a third bigger
                 byte[] b = new byte[length]; int got = 0;
@@ -244,14 +245,9 @@ final class Helper {
     private void relay(OutputStream out, Req r, Got g, String type) throws IOException {
         byte[] buf = new byte[65536];
         int n = readSome(g.in, buf);
-        StringBuilder hd = new StringBuilder("HTTP/1.1 ").append(g.status).append(" ").append(g.status == 200 ? "OK" : "Status").append("\r\n");
-        String o = allowOrigin(r);
-        if (o != null) hd.append("Access-Control-Allow-Origin: ").append(o).append("\r\nVary: Origin\r\n");
-        hd.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\n");
-        hd.append("Content-Type: ").append(type).append("\r\nCache-Control: no-store\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n");
         OutputStream bo = new BufferedOutputStream(out, 65536 + 16);
         r.sent = true;
-        bo.write(hd.toString().getBytes(StandardCharsets.UTF_8));
+        bo.write(chunkedHead(r, g.status, type));
         while (n > 0) {
             bo.write((Integer.toHexString(n) + "\r\n").getBytes(StandardCharsets.US_ASCII));
             bo.write(buf, 0, n);
@@ -260,6 +256,21 @@ final class Helper {
         }
         bo.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
         bo.flush();
+    }
+    private byte[] chunkedHead(Req r, int status, String type) {
+        StringBuilder hd = new StringBuilder("HTTP/1.1 ").append(status).append(" ").append(status == 200 ? "OK" : "Status").append("\r\n");
+        String o = allowOrigin(r);
+        if (o != null) hd.append("Access-Control-Allow-Origin: ").append(o).append("\r\nVary: Origin\r\n");
+        hd.append("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\n");
+        hd.append("Content-Type: ").append(type).append("\r\nCache-Control: no-store\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n");
+        return hd.toString().getBytes(StandardCharsets.UTF_8);
+    }
+    private static void chunk(OutputStream bo, String s) throws IOException {
+        byte[] b = s.getBytes(StandardCharsets.UTF_8);
+        if (b.length == 0) return;
+        bo.write((Integer.toHexString(b.length) + "\r\n").getBytes(StandardCharsets.US_ASCII));
+        bo.write(b);
+        bo.write(CRLF);
     }
     private static final byte[] CRLF = { '\r', '\n' };
     /* Fills buf as far as the stream allows (a gzip stream gives a few bytes at a time); 0 at the end */
@@ -312,6 +323,7 @@ final class Helper {
         // (2.0) APL TV's own torrent engine (Bt.java): for this device only, its cache in the app's cache folder
         if (p.startsWith("/bt/")) {
             if (!isLocal(r)) { json(out, r, 403, err("local only")); return; }
+            if (p.startsWith("/bt/proxy/")) { proxy(r, out); return; }           // (2.1.4) no torrent engine needed
             Bt.setup(ctx.getCacheDir(), this::log);
             List<String> trs = new ArrayList<>();
             for (String kv : r.query.split("&")) if (kv.startsWith("tr=")) { try { trs.add(URLDecoder.decode(kv.substring(3), "UTF-8")); } catch (Exception ignored) {} }
@@ -539,6 +551,42 @@ final class Helper {
             try (Got g = get(u, t)) {
                 relay(out, r, g, g.type.toLowerCase(Locale.US).contains("json") ? "application/json; charset=utf-8" : "text/plain; charset=utf-8");
             } catch (Exception e) { if (!r.sent) { log("fetch failed " + redact(u) + ": " + e.getMessage()); json(out, r, 502, err(e.getMessage())); } else throw e; }
+            return;
+        }
+        /* (2.1.3) A provider's list (Xtream) read here one item at a time, only the fields the app keeps, as rows (XList; the
+           Samsung and LG helper's /xlist): the page no longer reads and holds the provider's whole JSON (js/helper.js xlist,
+           js/data.js xBig). Body: { url, kind, ua }. The rows go out as they come; the answer begins with the first 256 KB of
+           them, so a list that fails early still gets an error the page reads (it then asks itself), and a cut after that
+           ends the answer without its last chunk: a failed request, never a short list. */
+        if (p.equals("/xlist") && post) {
+            JSONObject b = parse(r.body);
+            final String kind = b == null ? "" : b.optString("kind");
+            if (b == null || !b.optString("url").matches("(?i)^https?://.*") || !XList.FIELDS.containsKey(kind)) { json(out, r, 400, err("bad request")); return; }
+            String u = b.getString("url"), ua = b.optString("ua");
+            java.util.Map<String, String> hd = null;
+            if (!ua.isEmpty() && ua.length() < 200) { hd = new java.util.HashMap<>(); hd.put("User-Agent", ua); }      // the one this provider wants
+            long t0 = System.currentTimeMillis();
+            try (Got g = get(u, 240000, 0, false, hd)) {
+                if (g.status != 200) { log("list " + kind + ": HTTP " + g.status); json(out, r, g.status >= 400 ? g.status : 502, err("HTTP " + g.status)); return; }
+                final OutputStream bo = new BufferedOutputStream(out, 65536 + 16);
+                final String head = "{\"v\":1,\"kind\":" + XList.quote(kind) + ",\"fields\":" + new JSONArray(Arrays.asList(XList.keys(kind))) + ",\"rows\":[";
+                int n = XList.read(new InputStreamReader(g.in, StandardCharsets.UTF_8), kind, part -> {
+                    if (!r.sent) { r.sent = true; bo.write(chunkedHead(r, 200, "application/json; charset=utf-8")); chunk(bo, head); }
+                    else chunk(bo, ",");
+                    chunk(bo, part);
+                });
+                if (!r.sent) { r.sent = true; bo.write(chunkedHead(r, 200, "application/json; charset=utf-8")); chunk(bo, head); }
+                chunk(bo, "]}");
+                bo.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                bo.flush();
+                log("list " + kind + ": " + n + " in " + (System.currentTimeMillis() - t0) + " ms");
+            } catch (XList.NotAList e) {
+                log("list " + kind + ": not a list");
+                if (!r.sent) json(out, r, 422, err("not a list"));
+            } catch (Exception e) {
+                if (!r.sent) { log("list " + kind + " failed " + redact(u) + ": " + e.getMessage()); json(out, r, 502, err(e.getMessage())); }
+                else { log("list " + kind + " cut: " + e.getMessage()); throw e; }
+            }
             return;
         }
         if (p.equals("/epg") && post) {
@@ -978,6 +1026,77 @@ final class Helper {
         }
     }
 
+    /* (2.1.4) GET /bt/proxy/d=<site>&h=<name:value>…/<path>?<query>: a Stremio addon's link that needs headers the
+       player can't send itself (behaviorHints.proxyHeaders), made by js/stremio.js linkOf, as Stremio's own server does
+       and as service.js proxyStream on the TVs (#84): asked of the site with those headers and the player's byte range,
+       passed on as it comes. These links answered 404 before. */
+    private void proxy(Req r, OutputStream out) throws IOException {
+        Matcher m = Pattern.compile("^/bt/proxy/([^/]+)(/.*)?$").matcher(r.path);
+        String site = "";
+        Map<String, String> given = new HashMap<>();
+        if (m.find()) for (String kv : m.group(1).split("&")) {
+            int i = kv.indexOf('=');
+            String k = i < 0 ? kv : kv.substring(0, i), v;
+            try { v = URLDecoder.decode(i < 0 ? "" : kv.substring(i + 1), "UTF-8"); } catch (Exception e) { continue; }
+            if (k.equals("d")) site = v.replaceAll("/+$", "");
+            else if (k.equals("h")) { int c = v.indexOf(':'); if (c > 0) given.put(v.substring(0, c).trim(), v.substring(c + 1).trim()); }
+        }
+        if (!site.matches("(?i)^https?://[^/?#\\s]+$")) { json(out, r, 400, err("bad proxy link")); return; }
+        String target = site + (m.group(2) != null ? m.group(2) : "/") + (r.query.isEmpty() ? "" : "?" + r.query);
+        boolean head = "HEAD".equals(r.method), hasUa = false;
+        HttpURLConnection c = null;
+        int status = 0;
+        for (int hops = 0; ; hops++) {
+            c = (HttpURLConnection) new URL(target).openConnection();
+            c.setInstanceFollowRedirects(false);
+            c.setConnectTimeout(20000);
+            c.setReadTimeout(30000);
+            c.setRequestMethod(head ? "HEAD" : "GET");
+            c.setRequestProperty("Accept-Encoding", "identity");      // the bytes as they are: the player's ranges count them
+            for (Map.Entry<String, String> h : given.entrySet()) {
+                if (h.getKey().matches("(?i)^(host|connection|content-length|transfer-encoding)$")) continue;
+                c.setRequestProperty(h.getKey(), h.getValue());
+                if (h.getKey().equalsIgnoreCase("user-agent")) hasUa = true;
+            }
+            if (!hasUa) c.setRequestProperty("User-Agent", r.ua != null ? r.ua : UA);
+            if (r.range != null) c.setRequestProperty("Range", r.range);
+            try { status = c.getResponseCode(); }
+            catch (IOException e) { c.disconnect(); log("stremio proxy: " + e.getMessage()); json(out, r, 502, err(String.valueOf(e.getMessage()))); return; }
+            String loc = c.getHeaderField("Location");
+            if (status >= 300 && status < 400 && loc != null && hops < 5) { target = new URL(new URL(target), loc).toString(); c.disconnect(); continue; }
+            break;
+        }
+        if (status >= 400) log("stremio proxy: HTTP " + status + " from " + redact(target).replaceAll("^(https?://[^/]+).*$", "$1"));
+        StringBuilder hd = new StringBuilder("HTTP/1.1 ").append(status).append(status == 200 ? " OK" : status == 206 ? " Partial Content" : " Status").append("\r\n");
+        String o = allowOrigin(r);
+        if (o != null) hd.append("Access-Control-Allow-Origin: ").append(o).append("\r\nVary: Origin\r\n");
+        String[][] keep = { { "Content-Type", "content-type" }, { "Content-Length", "content-length" }, { "Content-Range", "content-range" },
+                            { "Accept-Ranges", "accept-ranges" }, { "Last-Modified", "last-modified" }, { "ETag", "etag" } };
+        boolean ranges = false;
+        for (String[] k : keep) {
+            String v = c.getHeaderField(k[1]);
+            if (v == null) continue;
+            hd.append(k[0]).append(": ").append(v).append("\r\n");
+            if (k[1].equals("accept-ranges")) ranges = true;
+        }
+        if (!ranges && status == 206) hd.append("Accept-Ranges: bytes\r\n");
+        hd.append("Connection: close\r\n\r\n");
+        r.sent = true;
+        BufferedOutputStream bo = new BufferedOutputStream(out, 65536);
+        try {
+            bo.write(hd.toString().getBytes(StandardCharsets.UTF_8));
+            if (!head) {
+                InputStream in = status >= 400 ? c.getErrorStream() : c.getInputStream();
+                if (in != null) {
+                    byte[] buf = new byte[65536];
+                    int n;
+                    try { while ((n = in.read(buf)) > 0) bo.write(buf, 0, n); } finally { try { in.close(); } catch (IOException ignored) {} }
+                }
+            }
+            bo.flush();
+        } finally { c.disconnect(); }       // the player left (a seek, Back): the site is let go
+    }
+
     /* ---------- outgoing requests (redirects, gzip, providers with a broken certificate) ---------- */
     private static final class Got implements AutoCloseable {
         int status; String type = ""; InputStream in; HttpURLConnection conn;
@@ -1076,9 +1195,23 @@ final class Helper {
     private static final String ID = "id=\"", CH = "channel=\"", START = "start=\"", STOP = "stop=\"";
     private static final Pattern TITLE = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.DOTALL), DESC = Pattern.compile("<desc[^>]*>(.*?)</desc>", Pattern.DOTALL),
         NAME = Pattern.compile("<display-name[^>]*>(.*?)</display-name>", Pattern.DOTALL), PIC = Pattern.compile("<icon[^>]*src=\"([^\"]*)\""),
+        // (2.2, #105) a backdrop before the icon (often a poster), and the guide's TMDB id (js: service.js progPic)
+        BACKDROP = Pattern.compile("<image\\b[^>]*\\btype=\"backdrop\"[^>]*>\\s*([^<\\s]+)\\s*</image>"), LANDPIC = Pattern.compile("<image\\b[^>]*\\borient=\"L\"[^>]*>\\s*([^<\\s]+)\\s*</image>"),
+        TMDBID = Pattern.compile("<episode-num[^>]*system=\"themoviedb(?:\\.org)?\"[^>]*>\\s*(movie|tv)/(\\d+)", Pattern.CASE_INSENSITIVE),
         CDATA = Pattern.compile("<!\\[CDATA\\[(.*?)\\]\\]>", Pattern.DOTALL), ENT = Pattern.compile("&(amp|lt|gt|quot|apos|#(\\d+)|#x([0-9a-fA-F]+));");
 
     private static String grab(Pattern p, String s) { Matcher m = p.matcher(s); return m.find() ? m.group(1) : null; }
+    private static String progPic(String inner) {
+        String url = null;
+        if (inner.contains("<image")) { url = grab(BACKDROP, inner); if (url == null) url = grab(LANDPIC, inner); }
+        if (url == null) url = grab(PIC, inner);
+        url = url == null ? "" : decodeXml(url).trim();
+        if (inner.contains("themoviedb")) {
+            Matcher m = TMDBID.matcher(inner);
+            if (m.find()) return url + "\ntmdb:" + m.group(1).toLowerCase() + "/" + m.group(2);
+        }
+        return url.isEmpty() ? null : url;
+    }
     /* A programme's episode, put before its plot (#67), as in service.js: <episode-num system="onscreen"> ("S13E06"),
        else xmltv_ns ("12.5." counts from zero), and its <sub-title> */
     private static final Pattern SUB = Pattern.compile("<sub-title[^>]*>(.*?)</sub-title>", Pattern.DOTALL),
@@ -1247,7 +1380,7 @@ final class Helper {
                 Prog p = new Prog();
                 p.st = st; p.sp = sp; p.title = decodeXml(grab(TITLE, inner));
                 if (room.light) p.desc = "";
-                else { p.desc = withEp(inner, p.title, decodeXml(grab(DESC, inner))); String pc = grab(PIC, inner); if (pc != null) p.pic = decodeXml(pc); }
+                else { p.desc = withEp(inner, p.title, decodeXml(grab(DESC, inner))); p.pic = progPic(inner); }
                 List<Prog> l = mine.chans.get(ch);
                 if (l == null) { l = new ArrayList<>(); mine.chans.put(ch, l); }
                 l.add(p);
@@ -1353,7 +1486,7 @@ final class Helper {
             Prog p = new Prog();
             p.st = st; p.sp = sp; p.title = decodeXml(grab(TITLE, inner));
             if (room.light) p.desc = "";
-            else { p.desc = withEp(inner, p.title, decodeXml(grab(DESC, inner))); String pc = grab(PIC, inner); if (pc != null) p.pic = decodeXml(pc); }
+            else { p.desc = withEp(inner, p.title, decodeXml(grab(DESC, inner))); p.pic = progPic(inner); }
             for (String n : who) { List<Prog> l = out.get(n); if (l == null) { l = new ArrayList<>(); out.put(n, l); } l.add(p); }
             if ((++count[0] & 2047) == 0) room(room, null);
         });

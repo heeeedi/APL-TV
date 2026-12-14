@@ -369,8 +369,9 @@
 .pv__badges:empty { display: none; }
 .pv__badges span { margin-right: 10px; padding: 1px 9px; border-radius: 7px; border: 1.5px solid rgba(255,255,255,0.6); font-size: 17px; font-weight: 700; letter-spacing: 0.3px; color: rgba(255,255,255,0.9); line-height: 1.5; }
 
-/* Paused for a while: "You're watching" over the picture darkened on the left (osd.js showPause) */
-.osd__pausing { position: absolute; inset: 0; display: none; background: linear-gradient(90deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.72) 38%, rgba(0,0,0,0) 72%); }
+/* Paused for a while: "You're watching" over the picture darkened on the left (osd.js showPause). (2.1.3) Its four sides
+   one by one: "inset" only came with Chromium 87, and Samsung TVs up to Tizen 6.5 left the layer without a size */
+.osd__pausing { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: none; background: linear-gradient(90deg, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.72) 38%, rgba(0,0,0,0) 72%); }
 .osd.is-pausing .osd__pausing { display: block; }
 .osd.is-pausing .osd__shade, .osd.is-pausing .osd__bar { opacity: 0; }
 .pz__in { position: absolute; left: 110px; bottom: 120px; width: 820px; color: #fff; }
@@ -483,6 +484,9 @@ body.reduce .glass, body.reduce .menu, body.reduce .alert { background-color: rg
 /* A title's premium formats (detail.js): IMAX, Dolby Vision, Atmos… above its buttons */
 .detail__formats { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 4px 0 22px; font-size: 20px; }
 .detail__formats span { opacity: 0.65; margin-right: 4px; }
+/* (2.1.3) the same without flex gap as .no-gap .sfav__tiles (css/tv.css); its own margin below less the gap */
+.no-gap .detail__formats { margin-left: -10px; margin-bottom: 12px; }
+.no-gap .detail__formats > * { margin-left: 10px; margin-bottom: 10px; }
 .fmt { font-size: 18px; font-weight: 800; letter-spacing: 0.04em; padding: 5px 12px; border-radius: 8px; border: 2px solid rgba(255,255,255,0.75); color: #fff; text-transform: uppercase; }
 .fmt--imax, .fmt--imaxenhanced { background: #0067b1; border-color: #0067b1; }
 .fmt--70mm { background: #b8860b; border-color: #b8860b; }
@@ -1215,6 +1219,8 @@ html.lite .pcard.is-focused .pcard__photo { box-shadow: 0 0 0 5px #fff; }
 .tf__in { flex: 1; min-width: 0; height: 100%; margin: 0; padding: 0; border: 0; outline: 0; background: none; color: #fff; font: inherit;
           font-size: 30px; font-weight: 500; caret-color: var(--blue, #0a84ff); text-align: left; -webkit-user-select: text; user-select: text; -webkit-appearance: none; appearance: none; }
 .tf__in::placeholder { color: rgba(255,255,255,0.38); font-weight: 400; }
+/* (2.1.3) Chromium 56 (Tizen 4.0) only knows the prefixed name; a rule of its own: a list with ::placeholder would be dropped */
+.tf__in::-webkit-input-placeholder { color: rgba(255,255,255,0.38); font-weight: 400; }
 .tf__in::-webkit-search-cancel-button { display: none; }
 .tf__icon { display: flex; margin-right: 14px; color: rgba(255,255,255,0.55); }
 .tf__x { display: none; flex: none; width: 40px; height: 40px; margin-left: 12px; border-radius: 20px; align-items: center; justify-content: center;
@@ -1419,6 +1425,9 @@ html .is-ph .srow.is-editing .srow__value, html.is-phone.is-touch .is-ph .srow.i
 .reduce-motion .sw, .reduce-motion .sw i { transition: none; }
 /* a few choices side by side (js/settings.js chips) */
 .schips { display: flex; flex-wrap: wrap; gap: 12px; padding: 4px 26px 24px; }
+/* (2.1.3) the same without flex gap as .no-gap .sfav__tiles (css/tv.css): each wrapped line starts at the left */
+.no-gap .schips { margin-left: -12px; margin-bottom: -12px; }
+.no-gap .schips > * { margin-left: 12px; margin-bottom: 12px; }
 .schip { display: flex; align-items: center; gap: 10px; height: 62px; padding: 0 24px; border-radius: 31px; background: rgba(255,255,255,0.1); font-size: 23px; font-weight: 600; color: rgba(255,255,255,0.85); transition: background 180ms ease, color 180ms ease; }
 .schip i { width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0,0,0,0.25); }
 .schip.is-on { background: #fff; color: #000; }
@@ -1563,6 +1572,119 @@ html.is-phone:not(.is-portrait) .osd--vod .osd__bar { bottom: 20px; }
 /* and its buttons further from the timeline (22 px, 8 points, a finger touched both): a tap goes to the nearer one
    (js/osd.js nearBtn) */
 html.is-phone:not(.is-portrait) .osd--vod .pv__top { margin-bottom: 46px; }
+
+/* ---- (2.1.3) phones, from the 12/12 report ---- */
+/* a menu on a phone held sideways (Versions, 11 lines): the TV's 852 px list was taller than the screen (760) and went
+   past its top and bottom. The panel now stays inside the screen and its list scrolls */
+html.is-portrait .menu__panel { display: flex; flex-direction: column; max-height: calc(100% - var(--safe-top, 0px) - var(--safe-bottom, 0px) - 48px); }
+html.is-portrait .menu__title { flex: none; }
+html.is-portrait .menu__list { flex: 1 1 auto; min-height: 0; max-height: 852px; }
+/* a title's page held hidden until its details are known (js/detail.js revealIfReady): drawn once, no flash */
+.detail__in.is-waiting { opacity: 0; }
+/* a menu on a phone held upright (a programme in the Guide: Watch Now, Remind Me...): the TV's 620 to 900 px panel took the
+   whole 760 px page, edge to edge, and a long line went past it. Now a card with room around it, and a long line goes
+   on a second line instead of being cut */
+html.is-portrait:not(.is-wide) .menu__panel { min-width: 0; width: calc(100% - 72px - var(--safe-left, 0px) - var(--safe-right, 0px)); max-width: 640px; box-sizing: border-box; border-radius: 30px; }
+html.is-portrait .menu__item { height: auto; min-height: 76px; padding-top: 12px; padding-bottom: 12px; box-sizing: border-box; }
+html.is-portrait .menu__label { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.22; }
+html.is-portrait .menu { background: rgba(0,0,0,0.55); }
+/* a match's page on a phone (js/sports.js): one page that scrolls under the finger, the board, its buttons, the tabs
+   and the tab's text together (the text scrolled alone and the board faded for good); the one-line board shows at the
+   top, on glass, once the big one has gone up, and the tabs stay held under it */
+html.is-native .match__in { right: 0; bottom: 0; width: auto; transform: none !important; transition: none; padding-top: 0; padding-bottom: calc(var(--safe-bottom, 0px) + 80px); box-sizing: border-box; }
+/* (its room at the top as the kicker's margin: a held row is placed from the edge inside the frame's padding, and the
+   tabs stopped half way down) */
+html.is-native.is-portrait .match__kicker { margin-top: calc(90px + var(--safe-top, 0px)); }
+html.is-native.is-wide .match__kicker { margin-top: calc(60px + var(--safe-top, 0px)); }
+html.is-native .match__body { height: auto !important; }
+html.is-native .match__scroll { transform: none !important; transition: none !important; }
+html.is-native .match__mini { top: 0; height: calc(var(--safe-top, 0px) + 100px); padding: var(--safe-top, 0px) 96px 0; box-sizing: border-box; font-size: 26px;
+    background: rgba(12, 13, 18, 0.93); -webkit-backdrop-filter: blur(24px) saturate(1.4); backdrop-filter: blur(24px) saturate(1.4); box-shadow: 0 1px 0 rgba(255,255,255,0.08); }
+html.is-native .match__mini span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html.is-native .match__mini i { width: 46px; height: 46px; margin: 0 12px; }
+html.is-native .match__mini b { margin: 0 18px; font-size: 36px; }
+html.is-native .match.is-mini .match__mini { opacity: 1; transform: none; }
+html.is-native .match__tabs.seg { position: -webkit-sticky; position: sticky; top: calc(var(--safe-top, 0px) + 106px); z-index: 2; }
+/* the row of tabs wider than the screen: it starts at its first tab and slides (centred, its two ends were cut off) */
+html.is-portrait .match__tabs.seg { justify-content: flex-start; }
+html.is-portrait .match__tabs.seg > .chip:first-child { margin-left: auto; }
+html.is-portrait .match__tabs.seg > .chip:last-child { margin-right: auto; }
+/* rating a title on a phone, upright or sideways: in the middle of the screen (it sat at the top, its row of dialogs
+   starts there so that a long one can scroll) */
+.is-portrait .alert > .rate { margin: auto; }
+.is-portrait .rate__title { margin-bottom: 88px; padding: 0 24px; }
+/* (2.1.3) Search on a phone (js/search.js is-compact): the page from the top of the screen, the field under the big
+   title; scrolled down, the title goes away, the field goes up under the clock and the results pass under a frosted band
+   only as tall as the field, using the whole screen (a dark band of a quarter of the screen cut them) */
+html.is-native.is-portrait.has-phead body.in-search .views, html.is-native.is-portrait body.in-search .view--search { top: 0; }
+html.is-native.is-portrait .search__results { padding-top: calc(var(--safe-top, 0px) + var(--head-h) + 194px); }   /* where they started: 290 under a page 96 higher */
+html.is-native.is-portrait .search__field, html.is-native.is-portrait .is-results .search__field { top: calc(var(--safe-top, 0px) + var(--head-h) + 54px); left: var(--pad); width: var(--cw);
+    transition: top 260ms var(--ease); }
+html.is-native.is-portrait .search__field--real::before { top: -900px; bottom: -16px; background: rgba(14, 16, 22, 0.86); opacity: 0; transition: opacity 200ms ease; }
+html.is-native.is-portrait .view--search.is-compact .search__field { top: calc(var(--safe-top, 0px) + 14px); }
+html.is-native.is-portrait .view--search.is-compact .search__field--real::before { opacity: 1; }
+html.is-native.is-portrait .phead { transition: opacity 180ms ease, transform 260ms var(--ease); }
+html.is-native.is-portrait body.search-compact .phead { opacity: 0; transform: translateY(-24px); pointer-events: none; }
+/* (2.1.3) Who's Watching from your picture: Manage Profiles and the Settings' gear side by side under the profiles */
+.who__acts { display: flex; justify-content: center; align-items: center; gap: 20px; flex-wrap: wrap; }
+.who__acts > .who__manage { margin-left: 0; margin-right: 0; }
+.who__gear { display: inline-flex; align-items: center; gap: 12px; }
+.who__gear svg { flex: none; }
+/* a new profile on a phone: its picture (its initial as you type), what a profile is, the field's name over it */
+.who__new { display: flex; justify-content: center; margin-bottom: 26px; }
+.alert__msg--top { margin: 0 auto 30px; max-width: 640px; }
+.alert__label { text-align: left; margin: 0 6px 12px; font-size: 22px; font-weight: 600; color: rgba(255,255,255,0.62); }
+.who__close { position: fixed; top: calc(var(--safe-top, 0px) + 22px); right: var(--pad-r, 30px); width: 76px; height: 76px; border-radius: 38px; display: flex; align-items: center; justify-content: center;
+    background: rgba(118,118,128,0.3); color: #fff; }
+.who__close:active { transform: scale(0.9); }
+html.is-wide .who__close { top: calc(var(--safe-top, 0px) + 12px); width: 64px; height: 64px; }
+
+/* (2.1.3) a phone: rows that scroll themselves are no layers of their own any more (no transform moves them): a title
+   page's "Extras" and "More Like This" sometimes vanished, iOS not painting again the text between those layers */
+html.is-native .nat-x > .row__strip, html.is-native .detail__in.nat-y { will-change: auto; }
+/* a title's page scrolled under the clock: a shade under the status bar, as a phone app's (the clock sat on its text) */
+html.is-native .detail.is-open::after { content: ""; position: absolute; z-index: 4; left: 0; right: 0; top: 0; height: calc(var(--safe-top, 0px) + 28px); pointer-events: none;
+    background: linear-gradient(rgba(6, 7, 11, 0.94), rgba(6, 7, 11, 0.7) 62%, rgba(6, 7, 11, 0)); }
+/* sideways the phone's keyboard takes half the screen: the title, the field's name, the field and the buttons only */
+html.is-wide .who__new, html.is-wide .alert__msg--top { display: none; }
+/* (2.1.3) a film's or an episode's controls have no panel behind them, whatever the glass or Light Mode: "Solid", "Frosted"
+   and Light Mode gave them an opaque box over the bottom of the picture (12/12: a TCL; an iPhone sideways) */
+html[class] .osd--vod .osd__bar { background: none; box-shadow: none; }
+html[class] .osd--vod .osd__bar::before { display: none; }
+/* (2.1.3) Multiview's add-a-channel list: the category's name between its arrows, cut when long */
+.osd__listhead > span { flex: none; }
+.osd__listhead em { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-right: 14px; }
+/* (2.1.3, #113) a TV: your picture in the clock's pill takes the focus past the last tab (OK: Who's Watching) */
+.status__profile { display: inline-flex; border-radius: 50%; transition: transform 160ms var(--ease), box-shadow 160ms var(--ease); }
+.status__profile.is-focused { transform: scale(1.18); box-shadow: 0 0 0 4px #fff, 0 6px 18px rgba(0,0,0,0.45); }
+/* ---------- Search: the one-row keyboard (the next letter guessed; delete floats above the letter) ---------- */
+.search__kb { position: absolute; left: 96px; top: 246px; width: 1728px; height: 120px; transition: transform 360ms var(--glide), opacity 240ms ease; }
+.is-results .search__kb { transform: translateY(-120px); opacity: 0; pointer-events: none; }
+.kb1__row { position: absolute; left: 0; bottom: 0; display: flex; align-items: center; white-space: nowrap; }
+.kb1__key { flex: none; width: 54px; height: 72px; margin-right: 6px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+    font-size: 36px; font-weight: 600; color: rgba(255,255,255,0.78); transition: transform 160ms var(--spring), background 120ms ease, color 120ms ease; }
+.kb1__key--alt { width: auto; padding: 0 18px; font-size: 22px; letter-spacing: 1px; text-transform: uppercase; background: rgba(255,255,255,0.1); margin-right: 12px; }
+.kb1__key.is-on { background: #fff; color: #111; transform: scale(1.22); box-shadow: 0 14px 30px rgba(0,0,0,0.45); }
+/* Space and Delete: a glass capsule floating at the right end of the search field */
+.kb1__acts { position: absolute; right: 120px; top: 168px; z-index: 3; display: flex; align-items: center; padding: 5px; border-radius: 22px; background: rgba(255,255,255,0.14);
+    border: 1px solid rgba(255,255,255,0.2); box-shadow: 0 10px 30px rgba(0,0,0,0.35); -webkit-backdrop-filter: blur(18px) saturate(1.5); backdrop-filter: blur(18px) saturate(1.5);
+    opacity: 0; transform: translateY(-10px) scale(0.94); pointer-events: none; transition: opacity 240ms ease, transform 320ms var(--spring); }
+.kb1__acts.is-shown { opacity: 1; transform: none; }
+.is-results .kb1__acts { opacity: 0; transform: translateY(-10px) scale(0.94); }
+.is-sys .kb1__acts { opacity: 0.25; }
+.kb1__act { height: 44px; margin: 0 2px; border-radius: 17px; display: flex; align-items: center; justify-content: center; padding: 0 22px; color: #fff; font-size: 22px; font-weight: 600; letter-spacing: 1px;
+    text-transform: uppercase; transition: background 120ms ease, transform 160ms var(--spring); }
+.kb1__act--del { width: 72px; padding: 0; }
+.kb1__act--space { width: 130px; }
+.kb1__act.is-on { background: #fff; color: #111; transform: scale(1.12); }
+.is-sys .search__kb { opacity: 0.25; }
+
+/* The magnifier chip left of the filters (Movies, Series, Live TV): the quick search from here */
+.chip--lens { width: 58px; padding: 0; justify-content: center; }
+.chip--lens svg { flex: none; }
+
+/* The quick search of a tab: the area before the text of the field */
+.search__scope { font-style: normal; margin: 0 18px 0 14px; padding: 4px 18px; border-radius: 20px; background: rgba(255,255,255,0.22); font-size: 24px; font-weight: 600; white-space: nowrap; }
 
 /* ---- GENERATED by tools/make-build.py from the gaps above: do not edit ---- */
 .no-gap * { row-gap: 0 !important; column-gap: 0 !important; }
@@ -1778,6 +1900,10 @@ html.is-phone:not(.is-portrait) .osd--vod .pv__top { margin-bottom: 46px; }
 .no-gap .schips > .dot { margin-left: calc(14px + 12px); }
 .no-gap .schip > * + * { margin-left: 10px; }
 .no-gap .schip > .dot { margin-left: calc(14px + 10px); }
+.no-gap .who__acts > * + * { margin-left: 20px; }
+.no-gap .who__acts > .dot { margin-left: calc(14px + 20px); }
+.no-gap .who__gear > * + * { margin-left: 12px; }
+.no-gap .who__gear > .dot { margin-left: calc(14px + 12px); }
 .no-gap .sfav__count, .no-gap .pv__end, .no-gap .osd__liveicons, .no-gap .phead__me { margin-left: auto !important; }
 html.has-tx .hero__meta { font-size: calc(25px * var(--tx, 1)); }
 html.has-tx .hero__desc { font-size: calc(27px * var(--tx, 1)); }

@@ -417,7 +417,7 @@
         return once().then(function (r) { askVersion(); return r; }, function () { return startService().then(once); });
     }
     function json(r) { try { return JSON.parse(r.text); } catch (e) { throw new Error("helper: bad answer"); } }
-    var noXlist = false;            // (2.0.3) a helper without /xlist (Android's, one from before): not asked again
+    var noXlist = false;            // (2.0.3) a helper without /xlist (one from before; Android's has it since 2.1.3): not asked again
     var xlistMiss = "";             // (2.1) why the last list came back null: "old" (no /xlist), "down", "error"
 
     TV.helper = {

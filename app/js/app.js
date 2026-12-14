@@ -11,7 +11,7 @@
     "use strict";
 
     var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data;
-    TV.VERSION = "2.1.2";
+    TV.VERSION = "2.2.0";
     TV.DONATE = "https://ko-fi.com/knikt";     // the Ko-fi page for donations (Settings > About, README, .github/FUNDING.yml)
     var BASE = [
         { id: "home", sym: "home", label: T("Home") },
@@ -223,6 +223,8 @@
             e.classList.toggle("is-focused", focusOn === "tabs" && i === tabIndex && !TV.PORTRAIT);
             e.classList.toggle("is-current", TABS[i].id === cb);
         });
+        var pd = TV.$("profileDot");
+        if (pd) pd.classList.toggle("is-focused", focusOn === "tabs" && tabIndex >= TABS.length && !TV.PORTRAIT);
         paintHead();
         paintLens();
     }
@@ -258,9 +260,11 @@
     function headMoved() { var v = current && viewOf(current); if (v && v.relayout) setTimeout(function () { v.relayout(); }, 0); }
     TV.headRoom = function () { return document.documentElement.classList.contains("has-phead") ? (TV.WIDE ? 84 : HEAD_H) : 0; };   // css/tv2.css --head-h
 
+    var searchFrom = null;          // the tab the quick search was opened from (the magnifier, the remote's key): Back goes there
     function go(id, enter) {
         var i = TABS.map(function (t) { return t.id; }).indexOf(id);
         if (i < 0) return;
+        if (id !== "search") searchFrom = null;
         tabIndex = i;
         if (current !== id) {
             prevTab = current;
@@ -310,18 +314,23 @@
     }
 
     var switchTimer = null;
+    var inPage = 0;              // (2.1.3) a pointer walking the focus: the arrows stay in the page (TV.shell.inPage)
     var screen = {
         key: function (code) {
             var K = TV.KEY;
             if (focusOn === "tabs") {
-                if (tabIndex >= TABS.length) {                // the corner's pill
+                if (tabIndex >= TABS.length) {                // your picture in the clock's pill
                     if (code === K.LEFT) { tabIndex = TABS.length - 1; TV.sound.tick(); paintTabs(); clearTimeout(switchTimer); switchTimer = setTimeout(function () { go(TABS[tabIndex].id); }, 110); return; }
                     if (TV.isBack(code)) { go(current || "home"); return; }
+                    if (code === K.DOWN) { tabIndex = Math.max(0, TABS.map(function (t) { return t.id; }).indexOf(barTab(current))); TV.sound.tick(); toView(); return; }
                     TV.sound.edge();
                     return;
                 }
                 if (code === K.LEFT || code === K.RIGHT) {
                     var n = tabIndex + (code === K.LEFT ? -1 : 1);
+                    /* (2.1.3, #113) past the last tab, your picture: OK there shows Who's Watching, another profile at once,
+                       as on an Apple TV (it took leaving APL TV and opening it again) */
+                    if (n === TABS.length && TV.$("profileDot") && !TV.PORTRAIT) { clearTimeout(switchTimer); tabIndex = n; TV.sound.tick(); paintTabs(); return; }
                     if (n < 0 || n >= TABS.length) { TV.sound.edge(); return; }
                     tabIndex = n; TV.sound.tick(); paintTabs();
                     clearTimeout(switchTimer);
@@ -345,13 +354,19 @@
                     else if (pipOn()) TV.osd.pip.full(); else askQuit();
                     return;
                 }
+                if (current === "search" && searchFrom && TABS.some(function (t) { return t.id === searchFrom; })) { var back = searchFrom; go(back, true); return; }
                 toTabs();
                 return;
             }
             var handled = v.key(code);
-            if (!handled && code === K.UP) { TV.sound.tick(); toTabs(); }
+            /* (2.1.3) Up at the top of a page goes to the tabs, as on tvOS. Not on a phone held upright (its tab bar is at
+               the bottom, under the thumb, with no focus of its own), nor when a finger or the mouse walks the focus
+               (js/touch.js stepToward): a tap on a page's title pressed Up, the focus went to the tabs, and the Back
+               arrow went away with it (on an iPhone, no way back but the tab bar) */
+            if (!handled && code === K.UP && !TV.PORTRAIT && !inPage) { TV.sound.tick(); toTabs(); }
         },
         ok: function () {
+            if (focusOn === "tabs" && tabIndex >= TABS.length) { TV.sound.select(); askWho(true); return; }
             if (focusOn === "tabs") { clearTimeout(switchTimer); if (current !== TABS[tabIndex].id) go(TABS[tabIndex].id); toView(); return; }
             viewOf(current).ok();
         },
@@ -409,9 +424,60 @@
         return step(code === 1201 ? -1 : 1) || true;
     });
 
+    /* The quick search from any tab (the magnifier left of the filters, the yellow key of the remote): the Search tab with
+       its one-row keyboard ready; Back returns to where you were. Only from a tab's own screen, never over a menu or a video; not on a phone (its own field). */
+    var AREA = { movies: "movies", series: "series", live: "live", guide: "live" };      // the tabs whose quick search is theirs alone
+    TV.openSearch = function () {
+        if (TV.REAL_TYPE || TV.topNav() !== screen || !current || current === "search" || !TABS.some(function (t) { return t.id === "search"; })) return false;
+        var from = current;
+        if (TV.search && TV.search.scoped) TV.search.scoped(AREA[from] || "");
+        TV.sound.select();
+        go("search", true);
+        searchFrom = from;
+        return true;
+    };
+    /* Functions by name, for the remote's keys and for anything outside APL TV (Vetro, APL Launcher, a script): the name
+       comes as the app control / launch parameter action=<name> (see readRequest), or TV.action("<name>") in the page.
+       Keys: the table below, with your own on top (TV.mapKey, kept): any key of the remote can run any function. */
+    var ACTIONS = {
+        // the search key: in Movies, Series, Live TV or the Guide the quick search of that tab; on any other tab the main search
+        // (its own tab); inside the Search tab the TV's own keyboard
+        "search": function () { return current === "search" ? !!(TV.search && TV.search.keyboard()) : TV.openSearch(); },
+        "last-channel": function () { var ch = D.channel(TV.pref("lastChannel")); if (!ch) return false; TV.live.play(ch); return true; },
+        "home": function () { go("home", true); return true; }
+    };
+    var KEYS_DEFAULT = { 405: "search", 170: "search" };                                    // the yellow key, the search key
+    var KEYS_FIXED = { 13: 1, 27: 1, 8: 1, 37: 1, 38: 1, 39: 1, 40: 1, 10009: 1, 461: 1 };  // OK, Back, the arrows: never remapped
+    TV.actions = function () { return Object.keys(ACTIONS).concat(TABS.map(function (t) { return "tab:" + t.id; })); };
+    TV.action = function (name) {
+        name = String(name || "").toLowerCase().replace(/^\s+|\s+$/g, "");
+        var m = /^tab:(.+)$/.exec(name);
+        if (m) { if (!TABS.some(function (t) { return t.id === m[1]; })) return false; go(m[1], true); return true; }
+        var fn = ACTIONS[name];
+        if (!fn) { TV.log("action: unknown " + name); return false; }
+        TV.log("action: " + name);
+        return !!fn();
+    };
+    /* Your own key: TV.mapKey(405, "tab:movies"); "" gives the key back (the default is off too), null the default again */
+    TV.mapKey = function (code, name) {
+        code = parseInt(code, 10);
+        if (!code || KEYS_FIXED[code]) return false;
+        var map = TV.pref("keymap") || {};
+        if (name === null || name === undefined) delete map[code]; else map[code] = String(name);
+        TV.setPref("keymap", map);
+        return true;
+    };
+    TV.keyMap = function () { var o = {}, k, mine = TV.pref("keymap") || {}; for (k in KEYS_DEFAULT) o[k] = KEYS_DEFAULT[k]; for (k in mine) o[k] = mine[k]; return o; };
+    TV.addHotkey(function (code) {
+        var name = TV.keyMap()[code];
+        return !!name && !KEYS_FIXED[code] && TV.topNav() === screen && TV.action(name);          // not over a menu or a video
+    });
+
     TV.shell = {
         screen: screen, go: go, toTabs: toTabs, toView: toView, step: step,
         focusOn: function () { return focusOn; },
+        // (2.1.3) the arrow presses made by fn never take the focus up to the tabs (js/touch.js stepToward)
+        inPage: function (fn) { inPage++; try { return fn(); } finally { inPage--; } },
         /* (2.1) a TV page scrolled down (Movies' posters, with the plot at the top): the tabs and the clock go away,
            as tvOS's do; they are back with the tabs' focus or another page */
         topAway: function (on) { if (!TV.PORTRAIT) TV.$("top").classList.toggle("is-hidden", !!on && focusOn === "view"); },
@@ -546,7 +612,12 @@
                 if (it.kind === "movie") TV.detail.play(it, r && !r.done ? r.pos : 0); else TV.detail.open(it, { resume: true });
                 return true;
             }
+            // (2.2) Home on the remote, sent here by APL Launcher while APL TV is in front (tab=homekey): only when opened
+            // again while running, never at a start (an old request read again)
+            if (m.tab === "homekey") { if (launched) homeKey(m.back); return true; }
             if (m.tab && TV.views[m.tab]) { go(m.tab, true); return true; }
+            // a function by name (see TV.actions): action=search, action=tab:movies… (Vetro, a script: any key of the remote can run it)
+            if (m.action && TV.action(m.action)) return true;
             // a page of Settings to add a source (APL Launcher, a test): settings=phone|media|plex|jellyfin|stremio
             if (m.settings && TV.setup && /^(phone|media|plex|jellyfin|stremio)$/.test(m.settings)) { TV.setup.media(m.settings); return true; }
             // A search asked from outside (voice, APL Launcher): search=<words>
@@ -555,6 +626,45 @@
         } catch (e) {}
         return false;
     }
+    /* ---------- (2.2) Home on the remote, step by step (APL Launcher's "Home in APL TV") ----------
+       APL Launcher hands Home over while APL TV is in front (Samsung: APL Overlay, LG: its Home page, Android: APL
+       Launcher Home Button). Anywhere in APL TV, Home comes back to APL TV's Home page: the video goes on in the
+       corner (picture in picture), the pages open over it close. Home on Home's page at rest: APL Launcher (back:
+       its app id on Samsung and LG; on Android the task under APL TV, which is the launcher). Home twice stays the
+       launcher's App Switcher. Without APL Launcher nothing of this happens: Home is the TV's. */
+    function atRest() { return TV.topNav() === screen && current === "home" && !(TV.osd && TV.osd.isOpen()); }
+    function homeKey(back) {
+        if (atRest()) { toLauncher(back); return; }
+        var player = TV.osd && TV.osd.isOpen();
+        // Home's page first, under the player: Live TV and the Guide hand the channel to the player as they go
+        if (current !== "home") go("home");
+        if (player && !(TV.osd.pip && TV.osd.pip.start && TV.osd.pip.start())) { TV.log("home key: no corner here, the video stops"); TV.osd.close(); }
+        // the pages over Home's (a title, a sheet, a menu): each closes as Back closes it; one that stays is left alone
+        for (var n = 0; n < 8 && TV.topNav() !== screen; n++) {
+            var s = TV.topNav();
+            if (!s || !s.key || (TV.osd && s === TV.osd.screenNav)) break;
+            try { s.key(TV.KEY.RETURN, { keyCode: TV.KEY.RETURN, preventDefault: function () {} }); } catch (e) { break; }
+            if (TV.topNav() === s) break;
+        }
+        if (TV.topNav() === screen) go("home");
+        TV.log("home key: APL TV's Home" + (player ? ", the video in the corner" : ""));
+    }
+    function toLauncher(back) {
+        var id = /^[A-Za-z0-9._-]{3,80}$/.test(String(back || "")) ? String(back) : "", A = global.APLAndroid;
+        TV.log("home key: Home at rest, to APL Launcher");
+        try {
+            if (TV.ANDROID) { if (A && A.background) A.background(); return; }
+            if (!id) return;
+            if (TV.WEBOS && TV.luna) { TV.luna("luna://com.webos.applicationManager/launch", { id: id }, function () {}); return; }
+            if (TV.TIZEN) {
+                var Z = global.tizen;
+                // SkipReload: the launcher comes back as it was, without starting its page again
+                Z.application.launchAppControl(new Z.ApplicationControl("http://tizen.org/appcontrol/operation/default", null, null, null,
+                    [new Z.ApplicationControlData("SkipReload", ["Yes"])]), id, function () {}, function () { try { Z.application.launch(id); } catch (e) {} });
+            }
+        } catch (e) { TV.log("home key: " + e.message); }
+    }
+
     // Opened again while already in front (APL Launcher's Top Shelf): Tizen says so with "appcontrol"
     global.addEventListener("appcontrol", function () { setTimeout(function () { readRequest(undefined, true); }, 100); });
     // LG: opened again while running (its icon, a voice request): the new parameters, then to the front
@@ -592,8 +702,18 @@
             var watched = D.recentlyWatched().slice(0, 12).map(function (it) { return { title: it.title || it.name, kind: it.kind, poster: TV.sized(it.poster || "", "w342"), data: { title: it.id } }; });
             var lc = D.channel(TV.pref("lastChannel")), ln = lc && TV.epg.now(lc), lcur = ln && ln.cur;
             var last = lc ? { name: lc.name, num: lc.num, logo: lc.logo || "", now: lcur ? lcur[2] : "", progress: lcur ? Math.round(TV.epg.progress(lcur) * 100) / 100 : 0, data: { channel: lc.id } } : null;
-            send({ v: 1, app: "APLTVMedia.TV", at: Date.now(), lang: TV.lang, continueWatching: cont, lastChannel: last, channels: chans, recentlyWatched: watched,
-                   favorites: !!D.favChannels().length });
+            var shelfNow = { v: 1, app: "APLTVMedia.TV", at: Date.now(), lang: TV.lang, continueWatching: cont, lastChannel: last, channels: chans, recentlyWatched: watched,
+                             favorites: !!D.favChannels().length };
+            send(shelfNow);
+            /* (2.1.4, heeeedi's PR #109) APL Launcher's Top Shelf: a picture of what is on now for the last channel (the one
+               the Favorite Channels row shows, js/ui.js card.channel), not just its small logo; a programme without one (the
+               news, sport…) keeps the logo. Sent again once found: the first answer stays at once (Android's shelfNow, when
+               APL TV leaves the screen) */
+            if (last && lcur && TV.epg.artOf) TV.epg.artOf(lc, lcur).then(function (art) {
+                if (!art) return;
+                last.image = art; shelfNow.at = Date.now();
+                send(shelfNow);
+            }, function () {});
         } catch (e) { TV.log("shelf: " + e.message); }
     }
     setInterval(function () { if (!document.hidden) pushShelf(); }, 5 * 60 * 1000);
@@ -661,11 +781,11 @@
     }
 
     /* ---------- (2.0) profiles ---------- */
-    function askWho(cancel, onCancel) {
-        TV.whoIsWatching({ canCancel: cancel, onCancel: onCancel, onPick: function (p) {
+    function askWho(cancel, onCancel, more) {
+        TV.whoIsWatching(Object.assign({ canCancel: cancel, onCancel: onCancel, onPick: function (p) {
             if (p.id === TV.profiles.current().id) return;
             TV.profiles.switchTo(p.id);
-        } });
+        } }, more || {}));
     }
     TV.askWho = askWho;
     /* ---------- start-up ---------- */
@@ -724,6 +844,20 @@
     function startData() {
         var bootMsg = TV.$("bootMsg");
         TV.log("profile " + TV.profiles.current().id + (TV.profiles.isKid() ? " (kids, up to " + TV.profiles.kidAge() + ")" : ""));
+        /* (2.1.3, #116) each profile its own language: the page was made in the language of the profile of the last time.
+           The one chosen now (Who's Watching, APL Launcher's) speaks another: APL TV starts again in it, on this profile
+           (once in a run for a language, so a storage that can't be written never makes it start again and again). */
+        var want = TV.langFor ? TV.langFor(TV.pref("language")) : TV.lang, again = "";
+        try { again = global.sessionStorage.getItem("apltv.langAgain") || ""; } catch (e) {}
+        if (want !== TV.lang && again !== want) {
+            TV.log("profile " + TV.profiles.current().id + " is in " + want + ", the page in " + TV.lang + ": starting again");
+            try { global.sessionStorage.setItem("apltv.langAgain", want); } catch (e) {}
+            TV.profiles.picked();
+            global.location.reload();
+            return;
+        }
+        // (2.1.3, #114) each profile its own Sports tab: the tabs were drawn before the profile was chosen
+        if (TABS.some(function (t) { return t.id === "sports"; }) !== (TV.pref("sportsTab") !== false)) retab();
         paintProfile();
         TV.log("APL TV " + TV.VERSION + (global.TV_UPDATE && global.TV_UPDATE.fromBundle ? " (downloaded update, installed " + global.TV_UPDATE.installed + ")" : "") + " starting, " + (TV.PREVIEW ? "preview" : "screen") + ", avplay " + (TV.player.native ? "yes" : "no"));
         TV.heap("start");

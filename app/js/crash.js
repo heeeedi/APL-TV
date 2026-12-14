@@ -67,20 +67,34 @@
     function os() { return String(navigator.userAgent || "").replace(/\s+APLTV-Android$/, "").slice(0, 160); }
 
     /* What happened last time, or null when APL TV left normally */
+    var seen = null;            // (2.1.3) the black box and Android's answer, read once (after4k)
     function last() {
         var p = TV.blackbox && TV.blackbox.prev, a = android() || {};
         var onScreen = !!(p && p.v === 1 && p.shown && !p.end);
         var java = a.crash || null, page = a.page || null, exit = a.exit || null;
+        seen = { p: p, exit: exit, java: java, page: page, onScreen: onScreen };
         /* (2.0) Android 11 and later say how the app's last process ended: updated while open (a new version installed
            over it), stopped by the person, or quit by itself is no crash (installing over an open app sent reports) */
         if (exit && exit.normal && !java && !page) { TV.log("last session ended normally (Android: " + exit.normal + "): not reported"); return null; }
+        /* (2.1.3) Android closed it while it was not on screen (importance 300 and more: a service, the background), and
+           not for a crash nor for no answer: Android ending an app it keeps in the background is no stop of APL TV (crash
+           reports #120 and #124: an app of 1.4 around the page never told it it had left the screen) */
+        var bad = exit && (exit.reason === "crash" || exit.reason === "native crash" || exit.reason === "not responding");
+        if (exit && exit.reason && !bad && exit.importance >= 300 && !java && !page) {
+            TV.log("last session ended in the background (Android: " + exit.reason + ", importance " + exit.importance + "): not reported");
+            return null;
+        }
         /* The TV's standby, not a stop of APL TV (crash reports of 29/11: the screen saver on, or hours without the
            remote, or the network gone just before, then nothing; a TV turns itself off after hours without the remote).
            Nothing to report, unless Android said what went wrong. */
         if (onScreen && !java && !page && !(exit && exit.reason && exit.reason !== "user request")) {
-            var lines = p.lines || [], lastLine = String(lines[lines.length - 1] || "");
-            var standby = p.saver || (p.idle > 30 * 60000 && !p.playing) || /network: off\s*$/.test(lastLine);
-            if (standby) { TV.log("last session ended " + (p.saver ? "under the screen saver" : /network: off/.test(lastLine) ? "with the network gone" : "after " + Math.round(p.idle / 60000) + " min without the remote") + ": the TV's standby, not reported"); return null; }
+            /* (2.1.5) the network gone and never back, even when the player's tries came after it (crash report #134: a
+               Samsung went to standby while a channel played; "network: off", then 3 min of reconnections, then nothing) */
+            var lines = p.lines || [], netLast = "";
+            for (var li = lines.length - 1; li >= 0 && !netLast; li--) if (/ network: \w/.test(String(lines[li]))) netLast = String(lines[li]);
+            var netGone = / network: off\s*$/.test(netLast);
+            var standby = p.saver || (p.idle > 30 * 60000 && !p.playing) || netGone;
+            if (standby) { TV.log("last session ended " + (p.saver ? "under the screen saver" : netGone ? "with the network gone" : "after " + Math.round(p.idle / 60000) + " min without the remote") + ": the TV's standby, not reported"); return null; }
         }
         if (!onScreen && !java) return null;
         var kind = "closed", why = "", reason = "";
@@ -200,6 +214,27 @@
         });
     }
 
+    /* (2.1.3) A crash of the app itself (a native one) seconds after a 4K channel started (crash report #125: a TCL of
+       2 GB, 3 to 8 s into a 4K HEVC 10-bit channel): its HD version first from now on (js/player.js TV.noUhd, as for a
+       picture that froze in 4K, js/live.js). The last video started must be that 4K one, 30 s at most before the last
+       line kept. Android 10 and older give no reason: a stop on screen counts there. */
+    function after4k() {
+        var s = seen;
+        if (!s || !TV.ANDROID || !TV.noUhd || !s.p || !s.p.lines || s.java || s.page) return;
+        var native = !!(s.exit && s.exit.reason === "native crash"), unsaid = !s.exit && s.onScreen;
+        if (!native && !unsaid) return;
+        var lines = s.p.lines, lastT = -1, playT = -1, uhd = false;
+        function secs(l) { var m = /^(\d\d):(\d\d):(\d\d) /.exec(String(l)); return m ? +m[1] * 3600 + +m[2] * 60 + +m[3] : -1; }
+        for (var i = lines.length - 1; i >= 0 && i >= lines.length - 60; i--) {
+            if (lastT < 0) lastT = secs(lines[i]);
+            if (/^\d\d:\d\d:\d\d (play|reopen) /.test(lines[i])) { playT = secs(lines[i]); uhd = /^\d\d:\d\d:\d\d (play|reopen) (live )?4K /.test(lines[i]); break; }
+        }
+        if (!uhd || playT < 0 || lastT < 0 || ((lastT - playT + 86400) % 86400) > 30) return;
+        TV.noUhd();
+        if (TV.data && TV.data.regroup) TV.data.regroup();
+        TV.log("the last session stopped (" + (native ? "a native crash" : "no reason given") + ") seconds after a 4K channel started: HD first from now on");
+    }
+
     TV.crash = {
         manual: manual,
         model: model,          // the screen's model (js/account.js names the screens signed in with it)
@@ -212,7 +247,8 @@
             if (!r) { then(); return; }
             TV.log("the last session stopped on screen (" + r.kind + (r.why ? ", " + r.why : "") + ", " + Math.round(r.upFor / 60) + " min after its start)");
             // Android closed it for memory, on a TV with little of it, Light Mode turned off (a crash report: 3 times in a row)
-            if (r.kind === "memory" && TV.ANDROID && TV.LOW_RAM && !TV.SMALL) setTimeout(function () { TV.toast(T("Android closed APL TV to free memory. Light Mode (Settings > Display) keeps it open on this TV."), true); }, 8000);
+            if (r.kind === "memory" && TV.ANDROID && (TV.LOW_RAM || TV.AUTO_LIGHT) && !TV.SMALL) setTimeout(function () { TV.toast(T("Android closed APL TV to free memory. Light Mode (Settings > Display) keeps it open on this TV."), true); }, 8000);
+            after4k();
             var pref = TV.pref("crashReports") || "ask";
             if (pref === "never") { done(); then(); return; }
             if (pref === "always" && relay()) { sendNow(r, true); done(); then(); return; }

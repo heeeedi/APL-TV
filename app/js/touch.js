@@ -84,8 +84,11 @@
             if (!tried.length) tried.push(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? K.RIGHT : K.LEFT) : (dy > 0 ? K.DOWN : K.UP));
             // a row of buttons wrapped on two lines (a title's page on a phone): the arrows go along it, in its order
             if (cur.parentNode === target.parentNode) { var along = cur.compareDocumentPosition(target) & 2 ? K.LEFT : K.RIGHT; if (tried.indexOf(along) < 0) tried.push(along); }
+            /* (2.1.3) aiming at something in the page: the presses stay in it. A tap on a page's title (above its first
+               row) pressed Up, which took the focus to the tabs, and the Back arrow went away (js/app.js) */
+            var sh = global.TV && TV.shell, stay = !!(sh && sh.inPage) && !(target.closest && target.closest("#top, .tabs"));
             for (var t = 0; t < tried.length; t++) {
-                tap(tried[t]);
+                if (stay) sh.inPage(function () { tap(tried[t]); }); else tap(tried[t]);
                 var now = focused();
                 if (now && now !== cur) return now;
             }
@@ -358,6 +361,8 @@
         t._natT = now;
         if (Y) t._natY = v; else t._natX = v;
         if (!Y) return;
+        // (2.1.3) a match's page keeps its Back button: its one-line board at the top has the room for it (js/sports.js)
+        if (t.classList.contains("match__in")) { backAway(false); return; }
         barFollow({ axis: "y" }, Math.max(0, v), Math.max(0, prev));
         // (a page's focus stays where it was: a tap takes it straight to what it touches, js/ui.js pointStrips)
     }, true);
@@ -497,7 +502,14 @@
         // top of Home: Settings, the profiles first (it opened Who's Watching, and Settings had no way in but the 8th tab)
         var hs = e.target && e.target.closest && e.target.closest(".seg__i[data-tab]");
         if (hs && TV.shell && TV.shell.openTab) { e.preventDefault(); e.stopPropagation(); down = null; TV.shell.openTab(hs.getAttribute("data-tab")); return; }
-        if (e.target && e.target.closest && e.target.closest(".phead__me, .home__me") && TV.shell && TV.shell.openTab) { e.preventDefault(); e.stopPropagation(); down = null; TV.shell.openTab("settings"); return; }
+        /* (2.1.3) your picture: who is watching, + and a gear for the Settings, as a phone app's (it opened the Settings
+           straight away: another profile was two pages away) */
+        if (e.target && e.target.closest && e.target.closest(".who__close")) { e.preventDefault(); e.stopPropagation(); down = null; tap(K.BACK); return; }
+        if (e.target && e.target.closest && e.target.closest(".phead__me, .home__me, .status__profile") && TV.shell && TV.shell.openTab) {
+            e.preventDefault(); e.stopPropagation(); down = null;
+            if (TV.askWho) TV.askWho(true, null, { settings: true, onSettings: function () { TV.shell.openTab("settings"); } }); else TV.shell.openTab("settings");
+            return;
+        }
         // (iPhone 08/12) the trailer's sound at the top of Home (js/home.js)
         if (e.target && e.target.closest && e.target.closest(".home__sound.is-on") && TV.homeSound) { e.preventDefault(); e.stopPropagation(); down = null; TV.homeSound(); return; }
         // a screen that answers the finger itself (the movie player: js/osd.js)

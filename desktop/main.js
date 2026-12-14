@@ -4,7 +4,7 @@
    full screen by default (F11 or Alt+Enter to leave it), the mouse hidden while the remote, a gamepad or the
    keyboard is used. */
 "use strict";
-const { app, BrowserWindow, Menu, ipcMain, shell, session, clipboard } = require("electron");
+const { app, BrowserWindow, Menu, ipcMain, shell, session, clipboard, screen } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const os = require("os");
@@ -70,10 +70,31 @@ function startHelper() {
     } catch (e) { console.error("helper: " + (e && e.stack || e)); }
 }
 
+/* (2.1.4) the window as you left it (#99: APL TV in a window beside your work): full screen or a window (F11 or
+   Alt+Enter), its size and its place, kept in window.json of the app's own folder. A place on a screen that is no
+   longer there is forgotten; --window still starts in a window. */
+function winFile() { return path.join(app.getPath("userData"), "window.json"); }
+function winState() {
+    let st = {};
+    try { st = JSON.parse(fs.readFileSync(winFile(), "utf8")) || {}; } catch (e) {}
+    const b = st.bounds;
+    if (!b || !(b.width >= 640 && b.height >= 360) || !screen.getAllDisplays().some((d) => {
+        const a = d.workArea;
+        return b.x < a.x + a.width - 80 && b.x + b.width > a.x + 80 && b.y >= a.y - 20 && b.y < a.y + a.height - 80;
+    })) st.bounds = null;
+    return st;
+}
+function saveWinState() {
+    if (!win || win.isDestroyed()) return;
+    try { fs.writeFileSync(winFile(), JSON.stringify({ full: win.isFullScreen(), max: win.isMaximized(), bounds: win.getNormalBounds() })); } catch (e) {}
+}
+
 function createWindow() {
+    const st = winState(), b = st.bounds;
     win = new BrowserWindow({
-        width: 1280, height: 720, minWidth: 640, minHeight: 360,
-        fullscreen: !process.argv.includes("--window"),
+        width: b ? b.width : 1280, height: b ? b.height : 720, minWidth: 640, minHeight: 360,
+        x: b ? b.x : undefined, y: b ? b.y : undefined,
+        fullscreen: process.argv.includes("--window") ? false : st.full !== false,
         backgroundColor: "#000000", title: "APL TV", autoHideMenuBar: true, show: false,
         icon: path.join(WWW, "icon.png"),
         webPreferences: {
@@ -87,7 +108,8 @@ function createWindow() {
     });
     // (2.0) a Mac keeps its menu bar: without it, Cmd+C and Cmd+V would not copy or paste in a text field
     Menu.setApplicationMenu(process.platform === "darwin" ? Menu.buildFromTemplate([{ role: "appMenu" }, { role: "editMenu" }, { label: "View", submenu: [{ role: "togglefullscreen" }] }, { role: "windowMenu" }]) : null);
-    win.once("ready-to-show", () => win.show());
+    win.once("ready-to-show", () => { if (st.max && !win.isFullScreen()) win.maximize(); win.show(); });
+    win.on("close", saveWinState);
     win.loadFile(path.join(WWW, "index.html"));
     // Links meant for a browser (Ko-fi, GitHub…) open in the computer's browser, never inside APL TV
     win.webContents.setWindowOpenHandler(({ url }) => { if (/^https?:/i.test(url)) shell.openExternal(url); return { action: "deny" }; });

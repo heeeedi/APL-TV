@@ -1,8 +1,8 @@
 {
- "version": "2.1.2",
+ "version": "2.2.0",
  "loader": 1,
  "reinstall": "1.0.1",
- "notes": "Phones gone over again: real text fields, one tap, Zoom to Fill; Top 100 and genres find your series again; Stalker logos page by page",
+ "notes": "Search from every tab, your Stremio catalogs in Movies and Series, your playlist's own information first, pictures of what's on",
  "platforms": {
   "tizen": {
    "reinstall": "1.0.1"

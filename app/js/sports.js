@@ -854,6 +854,10 @@
             return m.state !== "post" && !/CANCEL|POSTPONED|ABANDON/.test(m.status) && (m.start < guideEnd() || ((tvOf(m).length || tvRights(m)) && m.start < Date.now() + 17 * 86400000) ||
                    (sheet.open && sheet.m && sheet.m.id === m.id && m.start < Date.now() + AHEAD_MS)) && Date.now() - m.start < 5 * 3600000;
         });
+        /* (2.1.3) Light Mode: the channels of the matches in play or starting within 3 hours, and the match whose page is
+           open; the others when you open them (134 matches through 27,000 channels took 84 s on a small Android TV,
+           crash report #123) */
+        if (TV.SMALL) ms = ms.filter(function (m) { return m.start < Date.now() + 3 * 3600000 || (sheet.open && sheet.m && sheet.m.id === m.id); });
         if (cat && sheet.open && sheet.m) aheadFor(sheet.m, cat);
         if (!cat || !ms.length) { ms.forEach(function (m) { where[m.id] = { langs: {}, order: [], n: 0 }; }); refreshShown(); return; }
         finding = true;
@@ -990,23 +994,54 @@
             if (a.list.length && ahead[m.id] === a) findSoon(50);
         });
     }
+    /* (2.1.3, #117) a channel's quality: its name's, else its category's ("Sky Sports Main Event" in a "4K" category) */
+    function qOf(ch) {
+        if (ch.q) return ch.q;
+        var c = D.catOf(ch), t = String((c && (c.name || c.raw)) || "");
+        return /\b(4K|UHD|2160P?)\b/i.test(t) ? "4K" : /\b(FHD|1080P?)\b/i.test(t) ? "FHD" : /\b(HD|720P?)\b/i.test(t) ? "HD" : "";
+    }
+    function qRank(ch) { return S.qualityRank(qOf(ch)); }
     /* One line per channel and quality, grouped by language, yours first */
     function arrange(list) {
         var byKey = {}, langs = {}, order = [], n = 0, now = Date.now();
         list.forEach(function (x) {
             // one line per channel and quality: its 4K beside its HD (#38), each the best way it was found
-            var k = (x.ch.key || x.ch.id) + "|" + (x.ch.q || ""), o = byKey[k];
-            if (!o || HOW[x.how] > HOW[o.how] || (HOW[x.how] === HOW[o.how] && S.qualityRank(x.ch.q) > S.qualityRank(o.ch.q))) byKey[k] = x;
+            var k = (x.ch.key || x.ch.id) + "|" + qOf(x.ch), o = byKey[k];
+            if (!o || HOW[x.how] > HOW[o.how] || (HOW[x.how] === HOW[o.how] && qRank(x.ch) > qRank(o.ch))) byKey[k] = x;
         });
+        /* (2.1.3, #117) the same channel in two qualities (its HD in the UK category, its 4K in a "4K" one) is one channel:
+           what the guide says of one is true of the other, both in the same language, the best quality first. The 4K copy
+           had no programme from the guide, so its 720p copy came first and played */
+        var byName = {}, langFix = {};
+        Object.keys(byKey).forEach(function (k) { var x = byKey[k], nk = tvKey(x.ch.cname || x.ch.name); (byName[nk] = byName[nk] || []).push(x); });
+        Object.keys(byName).forEach(function (nk) {
+            var all = byName[nk], ls = {};
+            if (all.length < 2) return;
+            all.forEach(function (x) { var l = langOf(x.ch); if (l) ls[l] = 1; });
+            // a name in two languages ("Eurosport 1" French and German) is two channels: one group per language; a copy with
+            // no language joins the only language there is
+            var one = Object.keys(ls).length <= 1 ? Object.keys(ls)[0] || "" : null, groups = {};
+            all.forEach(function (x) { var l = langOf(x.ch) || (one !== null ? one : "?" + keyOf(x)); (groups[l] = groups[l] || []).push(x); });
+            Object.keys(groups).forEach(function (l) {
+                var g = groups[l];
+                if (g.length < 2) return;
+                var best = g.slice().sort(function (a, b) { return HOW[b.how] - HOW[a.how] || (b.prog ? 1 : 0) - (a.prog ? 1 : 0); })[0];
+                g.forEach(function (x) {
+                    if (!x.prog && best.prog) byKey[keyOf(x)] = { ch: x.ch, how: best.how, prog: best.prog };
+                    if (l && !langOf(x.ch)) langFix[keyOf(x)] = l;
+                });
+            });
+        });
+        function keyOf(x) { return (x.ch.key || x.ch.id) + "|" + qOf(x.ch); }
         Object.keys(byKey).forEach(function (k) {
-            var x = byKey[k], l = langOf(x.ch);
+            var x = byKey[k], l = langFix[k] || langOf(x.ch);
             if (!langs[l]) { langs[l] = []; order.push(l); }
             langs[l].push(x); n++;
         });
         order.forEach(function (l) {
             langs[l].sort(function (a, b) {
                 var ao = a.prog && a.prog[0] <= now && a.prog[1] > now ? 1 : 0, bo = b.prog && b.prog[0] <= now && b.prog[1] > now ? 1 : 0;
-                return bo - ao || HOW[b.how] - HOW[a.how] || S.qualityRank(b.ch.q) - S.qualityRank(a.ch.q) || (a.ch.num || 0) - (b.ch.num || 0);
+                return bo - ao || HOW[b.how] - HOW[a.how] || qRank(b.ch) - qRank(a.ch) || (a.ch.num || 0) - (b.ch.num || 0);
             });
         });
         /* (2.1, #92) the screen's own language first (a Swedish TV: Swedish channels on top, though APL TV speaks English
@@ -1022,7 +1057,7 @@
         yourChannels().forEach(function (c) {
             var hit = [];
             order.forEach(function (l) { langs[l] = langs[l].filter(function (x) { if (tvKey(x.ch.cname || x.ch.name) === c.k) { hit.push(x); return false; } return true; }); });
-            hit.sort(function (a, b) { return S.qualityRank(b.ch.q) - S.qualityRank(a.ch.q); });
+            hit.sort(function (a, b) { return qRank(b.ch) - qRank(a.ch); });
             first = first.concat(hit);
         });
         if (first.length) { order = order.filter(function (l) { return langs[l].length; }); langs.yours = first; order.unshift("yours"); }
@@ -2061,8 +2096,9 @@
        competition where you live first (tier 3), the other broadcasters of your country (2), the competition's own or
        one of the two clubs' own, its title saying "highlights" (1), a broadcaster elsewhere (0). Both teams named,
        1:45 to 22 minutes (not a goal alone, not a talk show nor the match). */
+    var LONG_DASH = new RegExp("[\u2013" + String.fromCharCode(8212) + "]", "g");      // "2 – 0" in a title is a score too
     function pickVideo(list, m) {
-        var aH = aliases(m.home, m.sport), aA = aliases(m.away, m.sport), R = rights(), mine = R.byKey[m.lkey] || [], best = null, both = aH.concat(aA);
+        var aH = aliases(m.home, m.sport), aA = aliases(m.away, m.sport), R = rights(), mine = R.byKey[m.lkey] || [], best = null, both = aH.concat(aA), good = [];
         // "Leeds United Official", "Chelsea Football Club", "Philadelphia 76ers": one of the two clubs' own channel ("h", "a")
         var club = function (ch) {
             for (var i = 0; i < both.length; i++) if (ch === both[i] || (both[i].length >= 4 && (" " + ch + " ").indexOf(" " + both[i] + " ") >= 0)) return i < aH.length ? "h" : "a";
@@ -2070,19 +2106,39 @@
         };
         // a broadcaster's channel for one country: "Sky Sport DE" is Sky Sport
         var known = function (list, ch) { return list.indexOf(ch) >= 0 || (/ [a-z]{2}$/.test(ch) && list.indexOf(ch.slice(0, -3)) >= 0); };
-        var has = function (f, al) { for (var i = 0; i < al.length; i++) if (f.indexOf(" " + al[i] + " ") >= 0) return true; return false; };
+        // where each name of a team is in the title: [start, end] of every one found
+        var spans = function (f, al) { var out = []; for (var i = 0; i < al.length; i++) { var at = f.indexOf(" " + al[i] + " "); if (at >= 0) out.push([at, at + al[i].length + 2]); } return out; };
+        /* (2.1.3) both teams named by two different words of the title: "Paris" alone named Paris Saint-Germain AND Paris FC,
+           and "PSG 2-0 Lens" was taken for PSG - Paris FC (12/12: the video opened was another match) */
+        var apart = function (sh, sa) { for (var i = 0; i < sh.length; i++) for (var j = 0; j < sa.length; j++) if (sh[i][1] <= sa[j][0] + 1 || sa[j][1] <= sh[i][0] + 1) return true; return false; };
+        // the final score in the title ("2-0", "2 - 0", "(2-0)"): the right match, not the one before between the same clubs
+        var sc = sides(m), sH = sc[0] && sc[0].score, sA = sc[1] && sc[1].score, done = m.state === "post" && sH !== undefined && sH !== "" && sA !== undefined && sA !== "";
+        var scoreRe = done ? new RegExp("(^|[^0-9])(" + sH + "\\s*[-:]\\s*" + sA + "|" + sA + "\\s*[-:]\\s*" + sH + ")([^0-9]|$)") : null;
         list.forEach(function (v, i) {
             if (!v.verified) return;                                         // never a re-upload
             var f = " " + S.fold(v.title) + " ", ch = S.fold(v.channel), mins = minutes(v.length), side = club(ch);
             // both teams named; on a club's own channel the other one is enough ("Sixers Get Back in the Win Column vs. Raptors")
-            if (!(side === "h" || has(f, aH)) || !(side === "a" || has(f, aA)) || NOT_SUMMARY.test(f) || mins < 1.75 || mins > 22) return;
+            var sh = spans(f, aH), sa = spans(f, aA);
+            if (!(side === "h" || sh.length) || !(side === "a" || sa.length) || NOT_SUMMARY.test(f) || mins < 1.75 || mins > 22) return;
+            if (!side && !apart(sh, sa)) return;
+            // a finished match whose score the title gives otherwise: another match
+            var tsc = /(^|[^0-9])(\d{1,2})\s*[-:]\s*(\d{1,2})([^0-9]|$)/.exec(v.title.replace(LONG_DASH, "-"));
+            if (done && tsc && !scoreRe.test(v.title.replace(LONG_DASH, "-"))) return;
+            /* (2.1.4) a club's own channel last: an official broadcaster elsewhere (0.6) before it (0.3). Before, a club's
+               "highlights" counted as the competition's own and came before the broadcasters ("not the real official
+               summary", 13/12) */
             var tier = known(mine, ch) ? 3 : known(R.local, ch) ? 2 : R.own.indexOf(ch) >= 0 ? 1 :
-                       side && SUMMARY.test(f) ? 1 : known(R.every, ch) ? 0 : -1;
+                       known(R.every, ch) ? 0.6 : side && SUMMARY.test(f) ? 0.3 : -1;
             if (tier < 0) return;
             // within a tier YouTube's order; "résumé" in the title gains three places, a question or a quote loses some
-            var score = tier * 100 - i + (SUMMARY.test(f) ? 3 : 0) - (/\?/.test(v.title) ? 2 : 0) - (/["«»“”]/.test(v.title) ? 5 : 0);
+            var score = tier * 100 - i + (SUMMARY.test(f) ? 3 : 0) - (/\?/.test(v.title) ? 2 : 0) - (/["«»“”]/.test(v.title) ? 5 : 0) + (done && tsc ? 8 : 0);
+            good.push({ v: v, tier: tier, score: score });
             if (!best || score > best.score) best = { v: v, tier: tier, score: score };
         });
+        /* (2.1.3) the other good ones, best first: a video its channel keeps off other apps (YouTube's error 150, as
+           the leagues' own) is followed by the next one in the app, before YouTube's app (12/12: Safari on an iPhone) */
+        good.forEach(function (x) { x.v.tier = x.tier; });
+        if (best) best.alts = good.filter(function (x) { return x.v !== best.v; }).sort(function (a, b) { return b.score - a.score; }).map(function (x) { return x.v; }).slice(0, 4);
         return best;
     }
     // One search: this week's videos, this month's for an older match, any date past a month
@@ -2116,8 +2172,9 @@
             }, function () { return p; });
         }).then(function (p) {
             var v = p ? p.v : null;
+            if (v && p.alts && p.alts.length) v.alts = p.alts;
             videoFound[m.id] = v;
-            TV.log("sports: video summary " + (v ? v.id + " (" + v.channel + ")" : "not found among " + n + " videos") + " [" + rights().cc + ", " + (Date.now() - tq) + " ms]");
+            TV.log("sports: video summary " + (v ? v.id + " (" + v.channel + ")" + (v.alts ? ", " + v.alts.length + " more" : "") : "not found among " + n + " videos") + " [" + rights().cc + ", " + (Date.now() - tq) + " ms]");
             if (!v) delete videos[m.id];          // asked again next time (the video often comes an hour after the match)
             return v;
         }, function (e) { TV.log("sports: video search: " + e.message); delete videos[m.id]; return null; });
@@ -2128,13 +2185,19 @@
        back when the screen started it muted), ◀ ▶ 10 s, Back closes. A video its channel keeps for YouTube, or a
        helper too old to have the page: TizenTube or the TV's YouTube app, as before. */
     var yt = { open: false, el: null, v: null, st: -1, t: 0, d: 0, muted: false, ok: false, timer: null, barTimer: null, pre: null }, ytFailed = {};
+    /* (2.1.4) the channels that keep their videos off other apps (YouTube's error 101 or 150: Ligue 1's, LaLiga's,
+       CANAL+'s, beIN's, seen 13/12), for 30 days: their summary opens in YouTube's app straight away, the official one */
+    var noEmbed = TV.load("sportsNoEmbed", {}) || {};
+    function embedRefused(v) { var t = v && v.channel && noEmbed[S.fold(v.channel)]; return !!t && Date.now() - t < 30 * 86400000; }
+    function refusedBy(v) { if (!v || !v.channel) return; noEmbed[S.fold(v.channel)] = Date.now(); TV.save("sportsNoEmbed", noEmbed); }
     function mmss(s) { s = Math.max(0, Math.floor(s || 0)); var m = Math.floor(s / 60), r = s % 60; return m + ":" + (r < 10 ? "0" : "") + r; }
     /* The player inside the app comes with APL TV 1.1's own install (Samsung: config.xml lets the frame in and the
        service has the page; LG: the service; Android: the page in the .apk). A screen still on an older install, with
        1.1 from the automatic updates: the YouTube app straight away, not 9 s of waiting first */
     function ytHere() { var U = global.TV_UPDATE; return !U || !U.installed || U.cmp(U.installed, "1.1.0") >= 0; }
     function openVideo(v) {
-        if (!(TV.helper && TV.helper.PORT && ytHere() && !ytFailed[v.id])) { openVideoApp(v); return; }
+        if (TV.osd && TV.osd.pip.on()) TV.osd.pip.end();  // the corner player's box would otherwise stay over this video
+        if (!(TV.helper && TV.helper.PORT && ytHere() && !ytFailed[v.id] && !embedRefused(v))) { openVideoApp(v); return; }
         if ((yt.pre && yt.pre.id === v.id) || !TV.helper.ready) { ytPlay(v); return; }
         /* The helper's page must answer first (#64: a TV where the helper never starts showed the browser's
            "connection refused" page in the frame until the 9 s timer gave up): the YouTube app straight away otherwise */
@@ -2159,11 +2222,11 @@
     function ytPrepareSoon(v) {
         clearTimeout(prepTimerYt);
         prepTimerYt = setTimeout(function () {
-            if (!v || yt.open || ytFailed[v.id] || !TV.helper || !TV.helper.PORT || !ytHere() || (TV.helper.down && TV.helper.down()) || (yt.pre && yt.pre.id === v.id)) return;
+            if (!v || yt.open || ytFailed[v.id] || embedRefused(v) || !TV.helper || !TV.helper.PORT || !ytHere() || (TV.helper.down && TV.helper.down()) || (yt.pre && yt.pre.id === v.id)) return;
             if (!sheet.open || sheet.zone !== "btns" || sheet.nav.index !== sheet.videoAt) return;
             ytShell(v, true);
             yt.el.className = "ytp is-pre";
-            yt.pre = { id: v.id, ready: false };
+            yt.pre = { id: v.id, ready: false, v: v };
             TV.log("sports: summary player made ready ahead: " + v.id);
         }, 700);
     }
@@ -2205,7 +2268,7 @@
         if (own && ev.source && ev.source !== own.contentWindow) return;
         if (!yt.open) {                                                     // made ready ahead: only its readiness
             if (yt.pre && m.ready) { yt.pre.ready = true; yt.d = m.d || 0; }
-            if (yt.pre && m.error !== undefined) { ytFailed[yt.pre.id] = 1; ytDrop(); }
+            if (yt.pre && m.error !== undefined) { ytFailed[yt.pre.id] = 1; if (m.error === 101 || m.error === 150) refusedBy(yt.pre.v); ytDrop(); }
             return;
         }
         if (m.note) { TV.log("sports: summary player: " + m.note); return; }
@@ -2239,8 +2302,23 @@
     }
     function ytGiveUp(why) {
         var v = yt.v;
-        TV.log("sports: video summary in the app: " + why + "; the YouTube app instead");
         ytFailed[v.id] = 1;
+        if (/error (101|150)/.test(why)) refusedBy(v);
+        /* (2.1.3) kept off other apps by its channel (101, 150): the next good video of the same match, still in the app.
+           (2.1.4) only one as official as it (the same tier: your country's broadcaster, the competition's own…); else
+           this one in the YouTube app (TizenTube on Samsung). Before, Ligue 1's, LaLiga's, CANAL+'s or beIN's summary
+           (all kept off other apps) gave way to a club's or another country's video ("other videos, not the official
+           ones", 13/12) */
+        var rest = /error (101|150)/.test(why) ? (v.alts || []).filter(function (x) { return !ytFailed[x.id] && (x.tier || 0) >= (v.tier || 0); }) : [];
+        if (rest.length) {
+            var next = rest[0];
+            next.alts = rest.slice(1);
+            TV.log("sports: video summary in the app: " + why + "; the next one: " + next.id + " (" + next.channel + ")");
+            closeYt();
+            setTimeout(function () { openVideo(next); }, 60);
+            return;
+        }
+        TV.log("sports: video summary in the app: " + why + "; the YouTube app instead");
         closeYt();
         openVideoApp(v);
     }
@@ -2319,7 +2397,8 @@
         TV.pushNav(sheetScreen);
         sheet.draw(true);
         tick();
-        if (!where[m.id] && !finding && m.state !== "post") findSoon(50);
+        // (2.1.3) Light Mode looks for the later matches' channels only when their page opens: at once, even mid-search
+        if (!where[m.id] && (!finding || TV.SMALL) && m.state !== "post") findSoon(50);
         if (D.catalog()) aheadFor(m, D.catalog());       // (2.1, #92) a kickoff past the guide on the screen: the helper's copy
         summaryOf(m).then(function () { if (sheet.open && sheet.m === m) sheet.draw(); });
         if (m.state === "post" && !/CANCEL|POSTPONED/.test(m.status)) setTimeout(function () {
@@ -2346,6 +2425,8 @@
         if (w && (sheet.lang === null || !w.langs[sheet.lang])) sheet.lang = w.order.length ? w.order[0] : null;
         var list = w && w.langs[sheet.lang] ? w.langs[sheet.lang] : [];
         sheet.list = list;
+        // (2.1.3) a phone: the page drawn again (a score, the summary found) stays where the finger left it
+        var oldIn = TV.NATIVE && !first ? r.querySelector(".match__in") : null, keepTop = oldIn ? oldIn.scrollTop : 0;
         r.innerHTML = "";
         var bg = el("div", "match__bg");
         var cols = colours(two[0], two[1]);
@@ -2360,7 +2441,9 @@
                 rgba(cols[0], 0.42) + " 0%, rgba(6,7,11,0) 70%), radial-gradient(70% 90% at 100% 30%, " + rgba(cols[1], 0.38) + " 0%, rgba(6,7,11,0) 70%)'></i>";
         } else if (ph === undefined) photoOf(m).then(function (p) { if (p && sheet.open && sheet.m === m) sheet.draw(); });
         r.appendChild(bg);
-        var inn = el("div", "match__in");
+        /* (2.1.3) a phone: the whole page scrolls under the finger, the board and its buttons with it (12/12: a tab's
+           text scrolled alone, the board faded for good and its one-line copy stayed stuck at the top after going back up) */
+        var inn = el("div", "match__in" + (TV.NATIVE ? " nat-y" : ""));
         r.appendChild(inn);
         inn.appendChild(el("div", "match__kicker", leagueLogo(m, 64) + "<span>" + esc([T(m.league[1]), m.note].filter(Boolean).join(" · ")) + "</span>"));
         var score = m.state !== "pre" && !/CANCEL|POSTPONED/.test(m.status);
@@ -2419,7 +2502,7 @@
         tabs.forEach(function (t) { var c = el("div", "chip" + (t[0] === sheet.tab ? " is-current" : ""), esc(t[1])); tabRow.appendChild(c); tabTiles.push(c); });
         if (tabs.length) inn.appendChild(tabRow);
         sheet.tabRow = tabs.length ? tabRow : null;
-        var body = el("div", "match__body" + (TV.NATIVE ? " nat-y" : ""));   // (2.1) a phone: it scrolls itself
+        var body = el("div", "match__body");
         inn.appendChild(body);
         sheet.body = body;
         sheet.strip = null;
@@ -2436,8 +2519,24 @@
         sheet.tabNav = new TV.Nav({});
         sheet.tabNav.setTiles(tabTiles, Math.max(0, tabs.map(function (t) { return t[0]; }).indexOf(sheet.tab)));
         sheet.zone = keepZone === "body" ? "body" : keepZone === "tabs" && tabTiles.length ? "tabs" : tiles.length ? "btns" : tabTiles.length ? "tabs" : "body";
+        if (TV.NATIVE) {
+            // the one-line board at the top once the big one has gone up under it, and the tabs held under it
+            var mini = function () { r.classList.toggle("is-mini", board.offsetTop + board.offsetHeight / 2 - inn.scrollTop < TV.safe.top + 100); };
+            inn.addEventListener("scroll", mini, { passive: true });
+            if (keepTop) inn.scrollTop = keepTop;
+            mini();
+            tabIntoView();
+        }
         sheet.paint();
     };
+    // (2.1.3) a phone: the tab shown is in the row of tabs, not cut at its edge (12/12: "ésumé" … "Classemen")
+    function tabIntoView() {
+        var row = sheet.tabRow, c = row && row.querySelector(".is-current");
+        if (!c || row.scrollWidth <= row.clientWidth) return;
+        var x = c.offsetLeft, w = c.offsetWidth, view = row.clientWidth;
+        if (x - 40 < row.scrollLeft) row.scrollLeft = Math.max(0, x - 40);
+        else if (x + w + 40 > row.scrollLeft + view) row.scrollLeft = x + w + 40 - view;
+    }
     /* The places of a table, in colour: the European cups, the play-offs, relegation (2026-27 rules, first divisions) */
     var ZONE_TEXT = { ucl: "Champions League", uel: "Europa League", uecl: "Conference League", q: "Next round", po: "Play-offs", rel: "Relegation", relpo: "Relegation play-off" };
     var ZONE_RULES = { "soccer/fra.1": "ucl ucl ucl ucl uel uecl|relpo rel rel", "soccer/eng.1": "ucl ucl ucl ucl ucl uel uecl|rel rel rel", "soccer/esp.1": "ucl ucl ucl ucl ucl uel uecl|rel rel rel",
@@ -2554,7 +2653,8 @@
         sheet.body.classList.toggle("is-on", z === "body");
         // reading a tab: the page slides up to its tabs, the board fades into one line at the top
         // (2.0) a phone: the tabs under the clock and the Back button (at 104 they ran under both)
-        var reading = z === "body", inn = sheet.el.querySelector(".match__in"), shift = reading && sheet.tabRow ? Math.max(0, sheet.tabRow.offsetTop - (TV.PORTRAIT ? 112 + TV.safe.top : 104)) : 0;
+        // (2.1.3) a phone scrolls the whole page itself: never this sliding
+        var reading = z === "body" && !TV.NATIVE, inn = sheet.el.querySelector(".match__in"), shift = reading && sheet.tabRow ? Math.max(0, sheet.tabRow.offsetTop - (TV.PORTRAIT ? 112 + TV.safe.top : 104)) : 0;
         sheet.el.classList.toggle("is-reading", reading);
         if (inn) inn.style.transform = shift ? "translateY(" + (-shift) + "px)" : "";
     };
@@ -2569,6 +2669,7 @@
         sheet.body.scrollTop = 0;
         sheet.y = 0;
         drawTab(sheet.body, m, dc && dc.d, w, list, statusOf(m), 0);
+        if (TV.NATIVE) tabIntoView();
     }
     /* (2.0, n°9) Multiview from Live Now: a live match first (with its sound), then the others being played now, in the
        row's order, each on the first channel of its first language; never the same channel twice; four at most */
@@ -2629,6 +2730,17 @@
         // the Back arrow on the screen (js/touch.js): the match closes at once (a finger on Statistics, then Back, only
         // went up to the tabs: two presses)
         backPress: function () { closeMatch(); },
+        /* (2.1.3) a phone: the button or the tab under the finger, at once (the arrows' walk to it moved the page and
+           its zones on the way); a channel of Where to Watch by its row */
+        pointAt: function (el) {
+            if (!TV.NATIVE || !sheet.open || !el) return false;
+            var own = function (list) { for (var i = 0; i < list.length; i++) if (list[i].contains(el)) return i; return -1; };
+            var i = own(sheet.nav.tiles);
+            if (i >= 0) { sheet.zone = "btns"; if (sheet.nav.index !== i) sheet.nav.focus(i); sheet.paint(); return true; }
+            var k = own(sheet.tabNav.tiles);
+            if (k >= 0) { sheet.zone = "tabs"; if (sheet.tabNav.index !== k) sheet.tabNav.focus(k); showTab(k); sheet.paint(); return true; }
+            return !!sheet.strip && TV.pointStrips([sheet.strip], el, function () { if (sheet.zone !== "body") { sheet.zone = "body"; sheet.paint(); } });
+        },
         key: function (code) {
             var K = TV.KEY, z = sheet.zone, b = sheet.body, hasBtns = sheet.nav.tiles.length > 0, hasTabs = sheet.tabNav.tiles.length > 0;
             if (TV.isBack(code)) { if (z === "body" && hasTabs) { sheet.zone = "tabs"; TV.sound.tick(); sheet.paint(); return; } closeMatch(); return; }
@@ -3263,7 +3375,10 @@
             if (dayStart(0) !== today) { today = dayStart(0); matches = []; }
             if (!matches.length) load(true); else { load(false); drawBar(); paint(); }
             tick();
-            if (TV.epg.loadAll) TV.epg.loadAll();
+            /* (2.1.3) Light Mode: not every guide when Sports opens (the provider's and the public ones: 60 to 95 s of work
+               on a small Android TV, crash report #123). The start loads them as usual; a match's page asks the helper's
+               guide for its own hour (aheadFor) */
+            if (TV.epg.loadAll && !TV.SMALL) TV.epg.loadAll();
         },
         hide: function () { visible = false; tick(); document.body.classList.remove("in-rows"); document.body.classList.remove("in-sports"); },
         enter: function () {

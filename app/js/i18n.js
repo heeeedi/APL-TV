@@ -13,16 +13,25 @@
     var TV = global.TV = global.TV || {};
     var TABLES = { fr: global.TV_LANG_FR || {}, es: global.TV_LANG_ES || {}, pl: global.TV_LANG_PL || {}, it: global.TV_LANG_IT || {}, pt: global.TV_LANG_PT || {}, de: global.TV_LANG_DE || {} };
 
+    /* (2.1.3, #116) each profile its own language: the profile in use's (js/core.js PER_PREF), else the one of the
+       first profile, which every profile had until then. Read before core.js, so from the storage itself. */
+    function stored(key) {
+        try { var v = JSON.parse(global.localStorage.getItem("apltv." + key) || "null"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; }
+    }
     function saved() {
-        try { return (JSON.parse(global.localStorage.getItem("apltv.prefs") || "null") || {}).language; } catch (e) { return null; }
+        var who = null;
+        try { who = JSON.parse(global.localStorage.getItem("apltv.profileNow") || "null"); } catch (e) {}
+        var mine = who && who !== "main" ? stored("prefs@" + who) : {};
+        return Object.prototype.hasOwnProperty.call(mine, "language") ? mine.language : stored("prefs").language;
     }
     function screenLanguage() {
         var l = String((global.navigator && (global.navigator.language || global.navigator.userLanguage)) || "en").toLowerCase();
         return l.indexOf("fr") === 0 ? "fr" : l.indexOf("es") === 0 ? "es" : l.indexOf("pl") === 0 ? "pl" : l.indexOf("it") === 0 ? "it" : l.indexOf("pt") === 0 ? "pt" : l.indexOf("de") === 0 ? "de" : "en";
     }
 
-    var choice = saved();
-    var lang = choice === "en" || TABLES[choice] ? choice : screenLanguage();
+    // the language a choice of Settings gives ("auto", or one APL TV doesn't have: the screen's)
+    function langFor(choice) { return choice === "en" || TABLES[choice] ? choice : screenLanguage(); }
+    var lang = langFor(saved());
     var table = TABLES[lang] || {};
     /* French: the space before : ? ! ; » and after « never breaks (a Samsung M8 began a line with ": personne…") */
     if (lang === "fr") Object.keys(table).forEach(function (k) { table[k] = String(table[k]).replace(/ ([:?!;»])/g, " $1").replace(/« /g, "« "); });
@@ -76,6 +85,7 @@
 
     TV.t = t;
     TV.lang = lang;
+    TV.langFor = langFor;          // (2.1.3) js/app.js: a profile chosen at the start in another language starts again in it
     TV.locale = lang === "fr" ? "fr-FR" : lang === "es" ? "es-ES" : lang === "pl" ? "pl-PL" : lang === "it" ? "it-IT" : lang === "pt" ? "pt-BR" : lang === "de" ? "de-DE" : "en-US";
     try { document.documentElement.lang = lang; } catch (e) {}
 })(window);

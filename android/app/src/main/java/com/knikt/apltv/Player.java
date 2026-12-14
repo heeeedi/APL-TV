@@ -96,10 +96,13 @@ final class Player {
     Player(Activity act, FrameLayout root) { this.act = act; this.root = root; }
 
     /* 4K first only where it can be shown and decoded: a 4K mode on the screen and a decoder for HEVC 2160p at 50
-       frames a second (a Fire TV Stick on an HD TV, or an older box, gets the FHD version of a channel first) */
+       frames a second (a Fire TV Stick on an HD TV, or an older box, gets the FHD version of a channel first).
+       (2.1.3) And 2.5 GB of memory or more: a TCL Smart TV Pro of 2 GB closed a few seconds into a 4K HEVC 10-bit
+       channel (crash report #125, a native crash); its HD version first there. */
     static boolean canUhd(Activity a) {
         try {
             if (android.os.Build.VERSION.SDK_INT < 23) return false;
+            if (Crash.under2g5(a)) return false;
             boolean panel = false;
             android.view.Display d = a.getWindowManager().getDefaultDisplay();
             for (android.view.Display.Mode m : d.getSupportedModes()) if (Math.max(m.getPhysicalWidth(), m.getPhysicalHeight()) >= 3840) panel = true;
@@ -143,7 +146,8 @@ final class Player {
            enough to close the app: a quarter of what the app may use instead, 16 to 128 MB (about 20 s of 4K at 256 MB). */
         android.app.ActivityManager am = (android.app.ActivityManager) act.getSystemService(android.content.Context.ACTIVITY_SERVICE);
         long heapMb = am != null ? am.getLargeMemoryClass() : 256;
-        int bufferBytes = (int) Math.max(16L << 20, Math.min(Crash.small(act) ? 32L << 20 : 128L << 20, (heapMb << 20) / 4));   // little memory: 32 MB (about 50 s of a 1080p channel)
+        // little memory: 32 MB (about 50 s of a 1080p channel); (2.1.3) under 2.5 GB (Light Mode turned off): 64 MB
+        int bufferBytes = (int) Math.max(16L << 20, Math.min(Crash.small(act) ? 32L << 20 : Crash.under2g5(act) ? 64L << 20 : 128L << 20, (heapMb << 20) / 4));
         DefaultLoadControl load = new DefaultLoadControl.Builder().setBufferDurationsMs(15000, 50000, 2500, 5000).setTargetBufferBytes(bufferBytes).build();
         meter = new DefaultBandwidthMeter.Builder(act).build();
         exo = new ExoPlayer.Builder(act, new SyncedRenderers(act).setEnableDecoderFallback(true))
@@ -154,6 +158,12 @@ final class Player {
             .build();
         view.setPlayer(exo);
         exo.setVolume(volume);
+        // (2.1.3) the video's decoder, for the log (decoderSaid)
+        exo.addAnalyticsListener(new androidx.media3.exoplayer.analytics.AnalyticsListener() {
+            @Override public void onVideoDecoderInitialized(androidx.media3.exoplayer.analytics.AnalyticsListener.EventTime t, String name, long initializedMs, long durationMs) {
+                decoderSaid(name, durationMs);
+            }
+        });
         exo.addListener(new androidx.media3.common.Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
                 if (s == androidx.media3.common.Player.STATE_BUFFERING) event("buffering", "true");
@@ -178,6 +188,42 @@ final class Player {
             }
         });
         ui.post(ticker);
+    }
+
+    /* (2.1.3) Which decoder plays the picture (the chip's own or a software one) and whether it plays tunneled: the page
+       writes it in its log, so a crash report says what decoded a picture that closed the app (#125: a TCL of 2 GB, a
+       native crash 3 to 8 s into a 4K HEVC 10-bit channel, and nothing in the log said which decoder it was). Read away
+       from the screen's thread: the list of decoders takes a moment on a slow box. */
+    private static final java.util.Map<String, String> decoders = new java.util.concurrent.ConcurrentHashMap<>();
+    private void decoderSaid(final String name, final long ms) {
+        if (name == null) return;
+        final boolean asked = tunnel;
+        new Thread(() -> {
+            String how = decoders.get(name);
+            if (how == null) {
+                how = "?";
+                try {
+                    for (android.media.MediaCodecInfo i : new android.media.MediaCodecList(android.media.MediaCodecList.ALL_CODECS).getCodecInfos()) {
+                        if (i.isEncoder() || !name.equals(i.getName())) continue;
+                        boolean tun = false;
+                        for (String t : i.getSupportedTypes())
+                            if (t.startsWith("video/") && i.getCapabilitiesForType(t).isFeatureSupported(android.media.MediaCodecInfo.CodecCapabilities.FEATURE_TunneledPlayback)) tun = true;
+                        boolean sw = android.os.Build.VERSION.SDK_INT >= 29 ? i.isSoftwareOnly() : name.startsWith("OMX.google.") || name.startsWith("c2.android.");
+                        how = (sw ? "software" : "hardware") + "," + (tun ? "can" : "cannot");
+                        break;
+                    }
+                } catch (Exception ignored) {}
+                decoders.put(name, how);
+            }
+            try {
+                JSONObject o = new JSONObject();
+                o.put("name", name);
+                o.put("ms", ms);
+                o.put("kind", how.startsWith("software") ? "software" : how.startsWith("hardware") ? "hardware" : "");
+                o.put("tunnel", !asked ? "off" : how.endsWith(",can") ? "on" : how.endsWith(",cannot") ? "asked, not with this decoder" : "asked");
+                event("decoder", o.toString());
+            } catch (Exception ignored) {}
+        }, "decoder-info").start();
     }
 
     /* The page hears the time twice a second while it plays.

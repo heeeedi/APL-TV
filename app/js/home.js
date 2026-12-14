@@ -392,6 +392,7 @@
         var m; try { m = typeof ev.data === "string" ? JSON.parse(ev.data) : ev.data; } catch (e) { return; }
         if (!m || !m.apltvYt) return;
         if (m.error !== undefined) { TV.log("home: trailer error " + m.error); trStop(); rotate(); return; }
+        if (m.q) TV.log("home: trailer playing in " + m.q);
         // muted, it may play (an older helper never says so before playing: it is never told to)
         if (m.muted === 1 && !tr.told) { tr.told = true; trCmd("play"); return; }
         if (m.state === 1 && tr.told && !tr.playing) {
@@ -501,8 +502,10 @@
     function rotate() {
         clearInterval(heroTimer);
         heroTimer = setInterval(function () {
-            // (iPhone 08/12) a phone held upright: by itself while the top is in sight (a finger has no focus), never over a trailer
-            if (upright() ? (!visible || tr || !featured.length || TV.topNav() !== TV.shell.screen || !heroInSight())
+            // (iPhone 08/12) a phone held upright: by itself while the top is in sight (a finger has no focus), never over a trailer;
+            // (2.1.4) never over a trailer held sideways either (it went to the next title every 10 s, the trailer cut)
+            if (tr) return;
+            if (upright() ? (!visible || !featured.length || TV.topNav() !== TV.shell.screen || !heroInSight())
                           : (!visible || zone !== -1 || !featured.length || TV.topNav() !== TV.shell.screen || TV.shell.focusOn() !== "view")) return;
             heroIndex = (heroIndex + 1) % featured.length;
             drawHero(featured[heroIndex]);

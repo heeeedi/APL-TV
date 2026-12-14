@@ -315,17 +315,25 @@
     }
 
     /* ---------- channel picker ---------- */
+    /* (2.1.3, asked on Reddit) every channel: ◀ ▶ go through your favorites and recent ones, the category you were in,
+       all channels, then each category (it was only the favorites, the recent ones and one category: a short list) */
     function pick(i) {
-        var seen = {}, items = [];
+        var seen = {}, mine = [], ms = {}, catalog = D.catalog(), adult = TV.pref("showAdult"), cur = TV.pref("liveCat");
         slots.forEach(function (s, k) { if (s && k !== i) seen[s.ch.id] = 1; });      // not one already on screen
-        D.favChannels().concat(D.recentChannels()).forEach(function (c) { if (!seen[c.id]) { seen[c.id] = 1; items.push(c); } });
-        var cat = TV.pref("liveCat");
-        if (cat && cat !== "fav" && cat !== "recent") D.channelsIn(cat).forEach(function (c) { if (!seen[c.id]) { seen[c.id] = 1; items.push(c); } });
-        if (items.length < 10) D.channelsIn("all").slice(0, 300).forEach(function (c) { if (!seen[c.id]) { seen[c.id] = 1; items.push(c); } });
+        D.favChannels().concat(D.recentChannels()).forEach(function (c) { if (!ms[c.id]) { ms[c.id] = 1; mine.push(c); } });
+        var cats = (catalog ? catalog.live.cats : []).filter(function (c) { return (adult || !c.adult) && !c.off; });
+        var curCat = cats.filter(function (c) { return c.id === cur; })[0], groups = [];
+        if (mine.length) groups.push({ name: T("Favorites and Recent"), list: mine });
+        if (curCat) groups.push({ name: curCat.name, id: curCat.id });
+        groups.push({ name: T("All Channels"), id: "all" });
+        cats.forEach(function (c) { if (c !== curCat) groups.push({ name: c.name, id: c.id }); });
+        var gi = 0, items = [];
+        function itemsOf(g) { return (g.list || D.channelsIn(g.id)).filter(function (c) { return !seen[c.id]; }); }
         var box = el("div", "osd__list");
         // pointer-events: a finger reaches its lines (on a phone they were under the tile behind, and a tap chose nothing)
         box.style.cssText = "opacity:1;transform:none;z-index:5;pointer-events:auto;left:" + (i % 2 ? 1160 : 40) + "px";
-        box.appendChild(el("div", "osd__listhead", "<span>" + esc(T("Add a channel")) + "</span><small>" + items.length + "</small>"));
+        var head = el("div", "osd__listhead");
+        box.appendChild(head);
         var clip = el("div", "osd__listclip");
         box.appendChild(clip);
         root.appendChild(box);
@@ -336,11 +344,18 @@
             r.appendChild(el("div", "crow__txt", "<div class='crow__name'>" + esc(c.name) + "</div><div class='crow__prog'>" + (n && n.cur ? esc(n.cur[2]) : "&nbsp;") + "</div>"));
             return r;
         } });
-        vl.set(items, 0); vl.setActive(true);
+        function show() {
+            var g = groups[gi];
+            items = itemsOf(g);
+            head.innerHTML = "<span>" + esc(T("Add a channel")) + "</span><em>" + (groups.length > 1 ? "◀ " : "") + esc(g.name) + (groups.length > 1 ? " ▶" : "") + "</em><small>" + items.length + "</small>";
+            vl.set(items, 0);
+        }
+        show(); vl.setActive(true);
         picker = {
             key: function (code) {
                 if (code === K.UP) vl.move(-1); else if (code === K.DOWN) vl.move(1);
-                else if (TV.isBack(code) || code === K.LEFT || code === K.RIGHT) done(null);
+                else if ((code === K.LEFT || code === K.RIGHT) && groups.length > 1) { gi = (gi + (code === K.LEFT ? -1 : 1) + groups.length) % groups.length; TV.sound.tick(); show(); }
+                else if (TV.isBack(code)) done(null);
             },
             ok: function () { done(vl.current()); }
         };

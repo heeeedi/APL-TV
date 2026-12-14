@@ -5,10 +5,12 @@
      Stremio's catalog or paste from your phone). Nothing else to install.
    - Or your Stremio account, linked with a code shown on the screen, typed
      on link.stremio.com (no password typed on the TV): its addons.
-   - The addons installed on your account give no catalog (Stremio's is
-     unlimited): a title shows where APL TV already has it, and the ones of
-     TMDB's lists your playlist misses show when your addons play them
-     (js/data.js findTitles).
+   - (2.2, #106) The catalogs of your addons (Cinemeta's Popular, New and
+     Featured, a catalog addon's lists) fill Movies and Series (Genres >
+     Provider's Categories), their first 100 to 200 titles each; Settings >
+     the source > Catalogs in Movies and Series turns them off. Beyond them, a title shows where APL TV already
+     has it, and the ones of TMDB's lists your playlist misses show when your
+     addons play them (js/data.js findTitles).
    - The streams your addons find for a title are its versions (quality,
      languages, size): Play takes the best one in your language, Versions on
      its page lets you choose another (the same kind is taken again by itself
@@ -81,7 +83,7 @@
                      var g = (c.extra || []).filter(function (e) { return e.name === "genre"; })[0], other = (c.extra || []).some(function (e) { return e.isRequired && e.name !== "genre" && e.name !== "search"; }) || (c.extraRequired || []).some(function (x) { return x !== "genre" && x !== "search"; });
                      return { type: c.type, id: c.id, name: c.name || "", req: req || only, search: (c.extra || []).some(function (e) { return e.name === "search"; }) || (c.extraSupported || []).indexOf("search") >= 0,
                               opts: g && g.options ? g.options.slice(0, 200).map(String) : (c.genres || []).slice(0, 200).map(String), optReq: !!(g && g.isRequired) || (c.extraRequired || []).indexOf("genre") >= 0,
-                              browse: !other && !only };
+                              browse: !other && !only, skip: (c.extra || []).some(function (e) { return e.name === "skip"; }) || (c.extraSupported || []).indexOf("skip") >= 0 };
                  }), description: String(m.description || "").slice(0, 300), logo: m.logo || "", version: m.version || "",
                  configurable: configurable(m) };
     }
@@ -340,8 +342,66 @@
         else { it.id = src.id + "|m" + m.id; it.sid = m.id; it.kind = "movie"; it.url = "stremio:" + src.id + ":movie:" + encodeURIComponent(m.id); }
         return it;
     }
-    /* The account itself: its addons (no catalog: Stremio's is unlimited; a title shows when your playlist has it, or
-       when your addons have a stream for it, js/data.js findTitles) */
+    /* (2.2, #106) The catalogs of the addons in Movies and Series: only Movies and Series showed nothing with an account
+       and a playlist of live channels, the titles only in Search. Each catalog that needs nothing typed or chosen (Cinemeta's
+       Popular, New, Featured; a catalog addon's lists) is a category of its own, its first page (and a second when the addon
+       pages them); a title in two of them stays in the first. One after the other, so the TV keeps answering. */
+    var CAT_MAX = 24, ITEM_MAX = 4000;
+    function addonCatalogs(src, progress, out) {
+        if (src.noCatalogs) return Promise.resolve(out);
+        var jobs = [];
+        (src.addons || []).forEach(function (a) {
+            ((a.m && a.m.catalogs) || []).forEach(function (c) {
+                // a catalog that needs a genre chosen (Cinemeta's New: a year) gets its first one, the latest year
+                var pick = c.req && c.optReq && c.opts && c.opts.length ? c.opts[0] : "";
+                if ((c.type === "movie" || c.type === "series") && c.browse !== false && (!c.req || pick)) jobs.push({ a: a, c: c, g: pick });
+            });
+        });
+        jobs = jobs.slice(0, CAT_MAX);
+        if (!jobs.length) return Promise.resolve(out);
+        var seen = {}, n = 0, asked = { movie: 0, series: 0 }, answered = { movie: 0, series: 0 };
+        return jobs.reduce(function (p, j, ji) {
+            return p.then(function () {
+                if (n >= ITEM_MAX) return;
+                var kind = j.c.type === "series" ? "series" : "movie", part = kind === "series" ? out.series : out.movies;
+                progress(kind === "series" ? T("Loading series…") : T("Loading movies…"));
+                var base = addonBase(j.a.url) + "/catalog/" + j.c.type + "/" + pathId(j.c.id);
+                asked[kind]++;
+                var g = j.g ? "genre=" + encodeURIComponent(j.g) : "";
+                return getJSON(base + (g ? "/" + g : "") + ".json", 15000).then(function (r) {
+                    answered[kind]++;
+                    var metas = (r && r.metas) || [];
+                    if (metas.length >= 50 && j.c.skip) return getJSON(base + "/" + (g ? g + "&" : "") + "skip=" + metas.length + ".json", 15000).then(function (r2) { return metas.concat((r2 && r2.metas) || []); }, function () { return metas; });
+                    return metas;
+                }).then(function (metas) {
+                    // "Cinemeta · New": the addon's name first, so its New is not taken for the New chip of Movies and Series
+                    var name = (j.a.m.name ? j.a.m.name + " · " : "") + (j.c.name || (kind === "series" ? T("Series") : T("Movies")));
+                    // the same id from one load to the next (a chip chosen in Movies stays chosen), whatever the order of the addons
+                    var info = S.category(name), cat = { id: src.id + ":c" + (j.a.m.id || ji) + "/" + j.c.type + "/" + j.c.id, name: info.name || name, raw: info.raw, tag: info.tag, lang: info.lang, adult: false, kind: kind, count: 0 };
+                    var got = 0;
+                    metas.forEach(function (m) {
+                        if (!m || !m.id || !m.name || n >= ITEM_MAX) return;
+                        var key = kind + ":" + m.id;
+                        if (seen[key]) return;
+                        seen[key] = 1;
+                        part.items.push(itemOf(src, m, kind, cat.id, 0));
+                        got++; n++;
+                    });
+                    if (got) part.cats.push(cat);
+                }, function (e) { TV.log("stremio: catalog " + j.c.id + " of " + (j.a.m.name || j.a.url) + " not read (" + ((e && e.message) || e) + ")"); });
+            });
+        }, Promise.resolve()).then(function () {
+            // none of a kind's catalogs answered (offline): what came before stays, and APL TV asks again in 10 minutes (js/data.js)
+            if (asked.movie && !answered.movie) out.failed.movies = T("no list");
+            if (asked.series && !answered.series) out.failed.series = T("no list");
+            if (n || src.hadCatalogs) out.addonCats = true;
+            if (n && !src.hadCatalogs) save(src, { hadCatalogs: true });
+            if (n) { TV.log("stremio: " + n + " titles from " + (out.movies.cats.length + out.series.cats.length) + " catalogs of the addons in Movies and Series"); }
+            return out;
+        });
+    }
+    /* The account itself: its addons, and (2.2) their catalogs. Beyond them a title shows when your playlist has it, or
+       when your addons have a stream for it, js/data.js findTitles */
     function firstAddons(src) {
         if (!isLocal(src) || src.localAddons) return Promise.resolve();
         return Promise.all(DEFAULT_ADDONS.map(function (u) { return getJSON(u, 20000).then(function (m) { return m && m.id ? { transportUrl: u, transportName: "http", manifest: m, flags: {} } : null; }, function () { return null; }); }))
@@ -356,7 +416,7 @@
         progress(T("Connecting to {name}…", { name: "Stremio" }));
         return firstAddons(src).then(function () { return addons(src); }).then(function () {
             out.account = { server: isLocal(src) ? T("No account") : src.email || "Stremio", kind: "stremio" };
-            return out;
+            return addonCatalogs(src, progress, out);
         }).catch(function (e) {
             if (e.auth) { save(src, { refused: true }); throw new Error(T("Stremio refused the access. Link the screen again.")); }
             throw e;
@@ -690,6 +750,9 @@
         if (s.url && /^https?:\/\//i.test(s.url)) {
             var px = h.proxyHeaders && h.proxyHeaders.request;
             if (!px || !Object.keys(px).length) return s.url;
+            /* (2.1.4) the helper's /bt/proxy/ (service.js proxyStream, Helper.java proxy) needs no torrent engine: the
+               iPhone's App Store build, which has none, plays these links too (#84) */
+            if (!srv && TV.helper && TV.helper.base && (TV.TIZEN || TV.WEBOS || TV.ANDROID || TV.DESKTOP || TV.IOS)) srv = TV.helper.base() + "/bt";
             if (!srv) return "";
             // headers the screen cannot send itself: through the Stremio server, as Stremio does
             var m = s.url.match(/^(https?:\/\/[^\/]+)(\/[^?]*)?(\?.*)?$/), q = "d=" + encodeURIComponent(m[1]);
@@ -782,7 +845,7 @@
         if (x.s.url && !(x.s.behaviorHints || {}).proxyHeaders) n += 20;                    // plays at once (a debrid service's cached link…)
         if (/^debrid:/.test(x.link || "")) { var hc = cachedOf[x.link.slice(7, 47)]; n += hc === true ? 20 : hc === false ? -25 : 8; }   // your debrid service has it, or fetches it first
         if (/\b(download|uncached|not cached)\b|⏳/i.test(String(x.s.name || "") + " " + String(x.s.title || ""))) n -= 25;    // the service has to fetch it first
-        if (/\bav1\b/i.test(t)) n -= 6;                                                     // many TVs cannot decode it
+        n += TV.codecBonus(t);                     // (2.1.3) Settings > Playback > Video Format; AV1 or HEVC this screen cannot decode: last
         if (/\b(cam|camrip|hdcam|ts|telesync|hdts)\b/i.test(t)) n -= 20;
         var g = gigs(t); if (g > 25) n -= 6; else if (g > 15) n -= 2;
         n += TV.formatBonus(t);                                                            // (2.0) Premium Formats First

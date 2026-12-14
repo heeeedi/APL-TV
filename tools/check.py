@@ -30,6 +30,24 @@ for s in scripts:
     if r.returncode != 0:
         errors.append("syntax: %s\n%s" % (os.path.relpath(s, ROOT), r.stderr.strip()))
 
+# ---- (2.1.3) the oldest screens: Samsung TVs of 2018 (Tizen 4.0) run the app on Chromium 56 and the helper on Node 4 ----
+# (Tizen 5.5 too: Node 4.4, whose Buffer.from broke the helper at load in 2.0). These are missing there; js/core.js and
+# service.js give a few others themselves (a stable sort, Buffer.from/alloc, URL, a stream's destroy).
+TOO_NEW_APP = {".padStart(": "Chromium 57", ".padEnd(": "Chromium 57", ".finally(": "Chromium 63", "new ResizeObserver": "Chromium 64",
+               "AbortController": "Chromium 66", ".trimStart(": "Chromium 66", ".trimEnd(": "Chromium 66", ".flat(": "Chromium 69",
+               ".flatMap(": "Chromium 69", ".toggleAttribute(": "Chromium 69", "globalThis": "Chromium 71", "queueMicrotask(": "Chromium 71",
+               "Object.fromEntries(": "Chromium 73", ".matchAll(": "Chromium 73", "Promise.allSettled(": "Chromium 76",
+               ".replaceAll(": "Chromium 85", "structuredClone(": "Chromium 98"}
+TOO_NEW_SVC = dict(TOO_NEW_APP, **{"Object.values(": "Node 7", "Object.entries(": "Node 7", ".includes(": "Node 6 for arrays (indexOf)",
+                                   "util.promisify": "Node 8", "fs.promises": "Node 10"})
+for s in scripts:
+    if "alexa-skill" in s or s.endswith("build.js"):
+        continue
+    _txt = read(s)
+    for _call, _since in (TOO_NEW_SVC if "service" in s else TOO_NEW_APP).items():
+        if _call in _txt:
+            errors.append("%s uses %s (%s): too new for Samsung TVs of 2018 (Tizen 4.0), keep to ES5" % (os.path.relpath(s, ROOT), _call.strip(".("), _since))
+
 # ---- translations ----
 keys = []
 for s in scripts:

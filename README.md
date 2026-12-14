@@ -12,7 +12,7 @@ Live TV with a real guide, movies and series with their artwork, a whole tab for
 **Phone and tablet:** iPhone · iPad · Android<br>
 **Computer:** Windows · Mac · Linux · Steam Deck
 
-Free. Created by **Knikt** (Gero Corp.), the maker of [APL Launcher](https://github.com/Knikt/APL-Launcher). [aplsuite.com](https://aplsuite.com)
+Free. Created by **Knikt** (Gero Corp.), the maker of [APL Launcher](https://github.com/Knikt/APL-Launcher). [aplsuite.com](https://aplsuite.com) · [contact@aplsuite.com](mailto:contact@aplsuite.com)
 
 [![Latest version](https://img.shields.io/github/v/release/Knikt/APL-TV?label=version)](https://github.com/Knikt/APL-TV/releases/latest) [![r/APLSuite](https://img.shields.io/badge/reddit-r%2FAPLSuite-ff4500?logo=reddit&logoColor=white)](https://www.reddit.com/r/APLSuite/) [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-555)](LICENSE)
 
@@ -33,6 +33,7 @@ Every file is on the [Releases](../../releases/latest) page, with its SHA256, an
 | Your screen | The easy way | The file |
 |---|---|---|
 | **Samsung** (Tizen 6 or newer) | [APL Launcher Setup](https://github.com/Knikt/APL-Launcher/releases/latest) on a Windows PC: one switch, and it keeps APL TV up to date | [`apl-tv.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv.wgt) |
+| **Samsung of 2018 to 2020** (Tizen 4.0 to 5.5) | By hand, in the screen's Developer Mode (see [Install](#samsung-tizen)) | [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt) |
 | **LG** (webOS) | LG's Developer Mode, or the Homebrew Channel on a rooted TV | [`apl-tv-lg-webos.ipk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-lg-webos.ipk) |
 | **Android TV, Google TV, Fire TV** | In the Downloader app, type the code **9141513** | [`apl-tv-android.apk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-android.apk) |
 | **Android phone and tablet** | Open the `.apk` on the phone (Google Play soon) | [`apl-tv-android.apk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-android.apk) |
@@ -47,12 +48,14 @@ Then add your playlist: on a TV, APL TV shows a QR code and you type your link o
 
 - **On every screen.** APL TV now runs on iPhone, iPad, Android phones and tablets, Windows, Mac, Linux and the Steam Deck, with the same features as on the TV. On a phone it is made for the finger: Home as in the Apple TV app, a glass tab bar whose bubble follows your finger, native scrolling and a swipe from the edge to go back, upright or sideways, and a pinch that fills the screen with the video, as on YouTube. On a computer: the mouse, the keyboard and gamepads.
 - **An APL TV account, only if you want one.** Your profiles, Continue Watching, My List, history and settings on every screen, encrypted on your screen before they leave it. Your playlists and accounts stay on each screen, unless you turn on Sync Playlists and Accounts: then they are on your other screens too, encrypted the same way. A TV signs in with a QR code.
-- **Profiles and Who's Watching**, as on Netflix, each with its own list, history and recommendations, and **kids profiles** with only the channels, catalogs and titles you allow.
-- **Multiview, picture in picture and a backup channel.** Up to four channels at once, with saved layouts and the sound that follows the tile you choose; a match from Sports opens right in multiview. The video goes on in a corner while you browse. When a channel cuts out, the same channel from another playlist takes over.
+- **Profiles and Who's Watching**, as on Netflix, each with its own list, history, recommendations, interface language, audio and subtitle languages and Sports tab; your picture at the top opens Who's Watching. **Kids profiles** see the titles rated for their age in your country, and only the channels and catalogs you allow.
+- **Multiview, picture in picture and a backup channel.** Up to four channels at once, with saved layouts and the sound that follows the tile you choose; a match from Sports opens right in multiview. The video goes on in a corner while you browse. When a channel cuts out, the same channel from another playlist takes over. **Backup servers**: when your provider's server doesn't answer, the other addresses it gave you take over.
 - **Recordings.** A channel now, a programme of the guide at its time, every airing of a programme, or a match from Sports, to a USB drive (TV) or your Videos folder (computer).
 - **Watch Together.** Start a party from the player: friends type its 6-letter code and watch the same title at the same second, each from their own playlist. Pause, moves and the next episode go for everyone.
 - **Find something to watch.** Top 10 Today, Top Picks for You, Because You Watched, the Top 100, Surprise Me, three thumbs to rate, badges for new episodes and 4K, a calendar of your series' next episodes, and IMAX, Dolby Vision and Atmos versions told apart. Search suggests before you type and finds past programmes you can replay.
 - **Your Home, your way.** Collections of your own with a cover, rows you choose and order, a background theme, an accent color, the glass from see-through to solid, landscape cards.
+- **H.265 (HEVC) and AV1.** APL TV knows which formats your screen decodes, and Settings › Playback › Video Format puts the one you prefer first. The versions of a series' episodes can be chosen, as for a movie.
+- **Samsung TVs of 2018 to 2020** (Tizen 4.0 to 5.5) have their own package, [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt).
 - **Text Size**, from normal to extra large, and on a TV the synopsis of the poster you are on, right above the row.
 - **The player.** Skip Intro (and recaps and credits, from IntroDB), two subtitles at once, subtitles remembered for each title, playback speed, What Did They Say?, a pause screen, and another copy of a movie tried by itself when one doesn't play.
 - **More sources.** Stremio addons without any account, Real-Debrid, AllDebrid and TorBox, and APL TV's own torrent engine, with the file's subtitles. Stream Filters leave out cinema copies, sizes or words you choose. Jellyfin signs in with Quick Connect, no password needed. Plex, Jellyfin and your Stremio account's library hear where you stopped, so their own apps show the same.
@@ -160,6 +163,8 @@ The screenshots use demo content only: open movies from the Blender Foundation (
 | Voice | The screen's Alexa + the APL TV skill | The APL TV skill | The APL TV skill |
 | Updates | By itself | By itself (and the Homebrew Channel) | By itself |
 
+Samsung TVs of 2018 to 2020 (Tizen 4.0 to 5.5): [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt), the same app without the screen's voice assistant (Samsung's Voice Interaction comes with Tizen 6).
+
 **Phones, tablets and computers**
 
 | | iPhone, iPad | Android phone, tablet | Windows | Mac | Linux, Steam Deck |
@@ -207,6 +212,7 @@ What people told us about their own screens, in issues and on Reddit. Tell us ab
 
 - **With APL Launcher Setup (recommended).** In [APL Launcher Setup](https://github.com/Knikt/APL-Launcher/releases/latest), page Install, turn on **Also install APL TV**. Setup downloads the latest release from here, checks its SHA256, signs it with your certificate and installs it on the screen. Running it again updates APL TV and keeps your playlists.
 - **With Apps2Samsung.** APL TV is in its catalog.
+- **A Samsung of 2018 to 2020 (Tizen 4.0 to 5.5).** The package for Tizen 6 is refused there: sign and install [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt) by hand, as below. It updates by itself afterwards, like the other one.
 - **By hand, in Developer Mode.** Turn on Developer Mode on the screen (Apps, then 1 2 3 4 5 on the remote, Host PC IP = this PC's address), then sign [`apl-tv.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv.wgt) again for your screen and install it, for example with Tizen Studio's CLI:
 
 ```powershell
@@ -288,6 +294,50 @@ cd desktop; npm install; npm start   # Windows, Mac, Linux (Electron)
 
 Optional, but recommended on a TV: a free [TMDB API key](https://www.themoviedb.org/settings/api) of your own (APL TV › Settings › TMDB Key). Without one, APL TV still shows posters and plots through its own data server.
 
+## Quick search and remote keys
+
+One key does the right search where you are: the **search key** (the yellow key of the remote, on Android also its search key) and the magnifier left of the filters (Movies, Series, Live TV, Guide).
+
+| Where you are | The search key opens |
+| --- | --- |
+| Movies, Series, Live TV, Guide | the quick search of that tab: the same one-row keyboard, its row only (Movies, Series or Channels) |
+| Home, Sports, Settings, any other tab | the main search, in its own tab (channels, movies, series) |
+| the Search tab | the TV's own keyboard (what OK held on the field does) |
+
+Back returns to where you were.
+
+**Typing.** The Search tab has a one-row keyboard: Left and Right along the letters, OK types. **Space** and **Delete** float in a glass capsule at the right end of the field, there as soon as the search opens: Up goes to them (Delete first, Left for Space), OK repeats the one you are on, Down goes back to the letter. On the remote, the **red key deletes** and the **green key adds a space** from anywhere on the keyboard. The TV's own keyboard opens when OK is held on the field.
+
+| | |
+|---|---|
+| ![Space and Delete in a glass capsule](docs/images/search-keys-capsule.jpg) The glass capsule with **Space** and **Delete**; **Up** from a letter goes to it (Delete here). | ![Space](docs/images/search-keys-space.jpg) **Left**: Space. OK adds one (never two in a row). |
+
+| | |
+|---|---|
+| ![The magnifier](docs/images/search-lens-movies.jpg) **The magnifier**, first in the row of filters. | ![Quick search in Movies](docs/images/search-quick-movies.jpg) **The quick search of Movies:** one row of letters, Movies only. |
+| ![The main search](docs/images/search-key-home.jpg) **From Home** the search key opens the main search. | ![Live TV](docs/images/search-lens-live.jpg) **Live TV** and the **Guide** (below) have the magnifier too. |
+
+![The Guide](docs/images/search-lens-guide.jpg)
+
+Every such function has a name, so any key can run any of them:
+
+- Opened from outside, as the app control data (Samsung), launch parameter (LG) or Intent extra (Android) `action=<name>`, like `search=`, `tab=` or `channel=`.
+- In the page: `TV.action("<name>")`, the names in `TV.actions()`, and `TV.mapKey(<key code>, "<name>")` for a key of your own (`""` gives a key back, `null` the default again; OK, Back and the arrows cannot be remapped).
+
+| Name | Does |
+| --- | --- |
+| `search` | the search of the table above |
+| `last-channel` | plays the last channel |
+| `home` | the Home tab |
+| `tab:<id>` | a tab: `tab:live`, `tab:guide`, `tab:sports`, `tab:movies`, `tab:series`, `tab:search`, `tab:settings` |
+
+**Vetro** (Samsung): its Remapper turns a button into a key APL TV understands (a rule's actions are: open an app, press a key, screen off, nothing, MQTT), so make the button you want press a colour key, and `TV.mapKey` gives that key the function. A Remapper rule cannot start an app with data (it runs `app_launcher -s <app>` only), so `action=` is for tools that can: Vetro's `POST /exec` with `{"cmd": "..."}` runs a command on the TV, which could carry the data with `app_launcher`'s `__APP_SVC_OP_TYPE__ <operation> <key> <value>` arguments (not tried here).
+
+### Field measurements (Beta)
+
+Search is timed on the device: every 25 searches, and when you leave Search, one line goes to the log: how many, the median and the worst time, how many took over 100 ms, the size of the catalog, little memory or not, the heap where the engine tells it. A line for the time the saved catalog took to read at start-up too. Never what was typed, nor a title. The lines come with **Settings › About › Send a Report** and with crash reports, to learn from real devices whether big catalogs need a faster search.
+
+
 ## Account and Supporter
 
 **APL TV is free, and everything in it today stays free.** No account is needed.
@@ -305,7 +355,7 @@ The two are made to go together: APL TV has the launcher's look, its sounds and 
 
 ## Questions
 
-Ask on [r/APLSuite](https://www.reddit.com/r/APLSuite/), the subreddit of APL TV and APL Launcher, or in an [issue](../../issues/new/choose).
+Ask on [r/APLSuite](https://www.reddit.com/r/APLSuite/), the subreddit of APL TV and APL Launcher, or in an [issue](../../issues/new/choose). For anything private (press, partnerships, licensing), write to [contact@aplsuite.com](mailto:contact@aplsuite.com).
 
 **Which playlists work?** M3U links, Xtream logins, Stalker portals (the portal's address and a MAC address), your own Jellyfin, Emby or Plex server, and Stremio addons. Add as many as you want: when there are several, each category shows its playlist's name.
 
@@ -358,6 +408,7 @@ APL TV is free, and its source code is visible to everyone: you can read it, lea
 
 - Contributions are welcome: [CONTRIBUTING.md](CONTRIBUTING.md) lets you change the code to propose your change here as a pull request (opening one means agreeing to its contributor agreement).
 - The names and logos (APL TV, APL Launcher, APL Suite) are not part of the license: see [TRADEMARKS.md](TRADEMARKS.md).
+- For any use the license doesn't allow, write to [contact@aplsuite.com](mailto:contact@aplsuite.com).
 - Versions before 2.0 were published under the MIT License and keep it.
 - Libraries and fonts from others keep their own licenses (listed under Credits).
 

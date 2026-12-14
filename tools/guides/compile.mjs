@@ -8,6 +8,8 @@
 // Kept for each channel: its programmes exactly as the screens' helper gives them ([start, stop, title, plot with its
 // episode, picture]), under each of its names made compact and its guide id, as the screens ask for them.
 // Written as an index (name -> where) and shards of text that the server gives back piece by piece without reading.
+// (2.1.3, #66 #84) Kept too: each channel's logo (its <icon>, https only), under the same names, for the screens'
+// channels that have none or whose own the screen can't show: an index of 14 signs a name and the list of addresses.
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -60,14 +62,21 @@ function epLine(inner, title) {
 // shown in a few lines anyway)
 function withEp(inner, title, desc) { const ep = epLine(inner, title); return (ep ? ep + (desc ? "\n" + desc : "") : desc).slice(0, 240); }
 
-/* One guide: every channel's names and its programmes in the window */
+/* (2.1.3) A channel's logo as the screens may show it: https only (a plain http one is refused by some screens, #66), no
+   picture written in the file itself (data:), nothing absurdly long; else "" */
+export function logoUrl(u) {
+    u = String(u || "").trim();
+    return u.length <= 300 && /^https:\/\/[a-z0-9.-]+(:\d+)?\/[^\s"'<>\\]*$/i.test(u) ? u : "";
+}
+
+/* One guide: every channel's names, its logo and its programmes in the window */
 async function readGuide(url, from, to) {
     const r = await fetch(url, { headers: { "User-Agent": "APL-TV-guides/1.0" }, redirect: "follow" });
     if (!r.ok) throw new Error("HTTP " + r.status);
     let body = Readable.fromWeb(r.body);
     if (/\.gz($|\?)/.test(url)) body = body.pipe(zlib.createGunzip());
     body.setEncoding("utf8");
-    const chans = new Map(), progs = new Map();       // id -> [names], id -> programmes
+    const chans = new Map(), progs = new Map(), icons = new Map();       // id -> [names], id -> programmes, id -> logo
     let buf = "", n = 0;
     for await (const chunk of body) {
         buf += chunk;
@@ -82,6 +91,8 @@ async function readGuide(url, from, to) {
                 let dn;
                 while ((dn = dre.exec(m[3]))) { const c = compact(decodeXml(dn[1])); if (c && names.indexOf(c) < 0) names.push(c); }
                 chans.set(id, names);
+                const ic = logoUrl(decodeXml((m[3].match(/<icon[^>]*\ssrc="([^"]*)"/) || [])[1]));
+                if (ic) icons.set(id, ic);
                 continue;
             }
             const ch = decodeXml((m[2].match(/channel="([^"]*)"/) || [])[1]);
@@ -98,18 +109,20 @@ async function readGuide(url, from, to) {
         if (buf.length > 4000000) buf = buf.slice(-200000);
     }
     for (const l of progs.values()) l.sort((a, b) => a[0] - b[0]);
-    return { chans, progs, n };
+    return { chans, progs, icons, n };
 }
 
 /* A country: its guides merged (the first one's names first, as the screens asked them one after the other) */
-async function country(cc, from, to) {
+export async function country(cc, from, to) {
     const urls = ["https://iptv-epg.org/files/epg-" + cc + ".xml.gz"].concat(EPGPW[cc] ? ["https://epg.pw/xmltv/epg_" + cc.toUpperCase() + ".xml.gz"] : []);
-    const names = {}, frags = [];
+    const names = {}, frags = [], logos = {};
     let programmes = 0;
     for (const url of urls) {
         let g;
         try { g = await readGuide(url, from, to); } catch (e) { console.log("  " + url + ": " + e.message); continue; }
         let added = 0;
+        // the logos: every channel with one, even without programmes in the window (the first guide's first, as its names)
+        for (const [id, ic] of g.icons) for (const k of g.chans.get(id) || []) if (!(k in logos)) logos[k] = ic;
         for (const [id, ns] of g.chans) {
             const list = g.progs.get(id);
             if (!list || !list.length) continue;                           // nothing in the window: another guide may have it
@@ -134,7 +147,41 @@ async function country(cc, from, to) {
        where its programmes start (4) and how long they are (4), in base 36 */
     const recs = Object.keys(names).map((k) => { const w = where[names[k]]; return hashName(k) + b36(w[0], 2) + b36(w[1], 4) + b36(w[2], 4); }).sort();
     const records = recs.filter((r, i) => i === 0 || r.slice(0, 11) !== recs[i - 1].slice(0, 11)).join("");
-    return { cc, at: Date.now(), from, to, channels: frags.length, names: Object.keys(names).length, programmes, records, shards };
+    return Object.assign({ cc, at: Date.now(), from, to, channels: frags.length, names: Object.keys(names).length, programmes, records, shards }, packLogos(logos));
+}
+/* (2.1.3) The logos: one record of 14 signs a name, sorted as the programmes' index (the name's hash (11) and its
+   address in the list (3), in base 36), and the list of addresses, each once, its folders written once (iptv-epg.org's
+   are all in one: the United States' 10,800 logos are 1.5 MB instead of 1.8). Kept under D1's 2 MB a row: a country
+   with more keeps the names that come first in its guides. */
+const LOGO_TEXT_MAX = 1800000;
+export function packLogos(logos) {
+    const urls = [], at = new Map(), dirs = [], dirAt = new Map(), lines = [], recs = [];
+    let size = 0;
+    for (const k of Object.keys(logos)) {
+        const u = logos[k];
+        if (!at.has(u)) {
+            const cut = u.lastIndexOf("/") + 1, d = u.slice(0, cut);
+            if (!dirAt.has(d)) { dirAt.set(d, dirs.length); dirs.push(d); size += d.length + 3; }
+            const line = dirAt.get(d).toString(36) + " " + u.slice(cut);
+            if (urls.length >= 46656 || size + line.length + 15 > LOGO_TEXT_MAX) continue;
+            at.set(u, urls.length); urls.push(u); lines.push(line); size += line.length + 1;
+        }
+        recs.push(hashName(k) + b36(at.get(u), 3)); size += 14;
+    }
+    recs.sort();
+    const logoRecords = recs.filter((r, i) => i === 0 || r.slice(0, 11) !== recs[i - 1].slice(0, 11)).join("");
+    return { logoNames: logoRecords.length / 14, logoRecords, logoUrls: urls, logoDirs: dirs, logoLines: lines };
+}
+// what the server answers for a name's logo (here, to check the files)
+export function logoLookup(c, name) {
+    const h = hashName(name), n = c.logoRecords.length / 14;
+    let lo = 0, hi = n - 1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1, k = c.logoRecords.substr(mid * 14, 11);
+        if (k === h) return c.logoUrls[parseInt(c.logoRecords.substr(mid * 14 + 11, 3), 36)] || null;
+        if (k < h) lo = mid + 1; else hi = mid - 1;
+    }
+    return null;
 }
 function b36(n, w) { const s = n.toString(36); if (s.length > w) throw new Error("too big for the index: " + n); return s.padStart(w, "0"); }
 /* A name's hash: cyrb53 (public domain, by bryc), 53 bits; the same in tools/data/worker.js */
@@ -145,7 +192,7 @@ function cyrb53(str) {
     h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507); h2 ^= Math.imul(h1 ^ (h1 >>> 13), 3266489909);
     return 4294967296 * (2097151 & h2) + (h1 >>> 0);
 }
-function hashName(k) { return cyrb53(k).toString(36).padStart(11, "0"); }
+export function hashName(k) { return cyrb53(k).toString(36).padStart(11, "0"); }
 /* A fragment as the server cuts it: SQLite counts characters where JavaScript counts UTF-16 units; a sign outside
    the first plane (an emoji) is written as its two \u escapes, so both count the same */
 function fragment(list) { return JSON.stringify(list).replace(/[\uD800-\uDFFF]/g, (c) => "\\u" + c.charCodeAt(0).toString(16)); }
@@ -185,28 +232,43 @@ async function upload(base, c) {
     for (let s = 0; s < c.shards.length; s++) await send(base, token, "/v1/guides/" + c.cc + "/" + v + "/" + s + (s === 0 && size > 40e6 ? "?drop=1" : ""), c.shards[s], "text/plain; charset=utf-8");
     // the index last: it points to the new shards, the old ones are let go there
     const head = JSON.stringify({ at: c.at, from: c.from, to: c.to, shards: c.shards.length, channels: c.channels, names: c.names });
-    return send(base, token, "/v1/guides/" + c.cc + "/" + v + "/index", head + "\n" + c.records, "text/plain; charset=utf-8");
+    const r = await send(base, token, "/v1/guides/" + c.cc + "/" + v + "/index", head + "\n" + c.records, "text/plain; charset=utf-8");
+    // (2.1.3) the logos, after the programmes: a server from before (no /logos yet) refuses them, the programmes stay sent
+    if (c.logoRecords) {
+        try { r.logos = (await send(base, token, "/v1/guides/" + c.cc + "/" + v + "/logos", logosText(c), "text/plain; charset=utf-8")).logos; }
+        catch (e) { r.logos = "not sent: " + e.message.slice(0, 120); }
+    }
+    return r;
 }
+/* What the server keeps: a line of facts (with the folders), the records, then one logo a line ("<its folder> <file>") */
+export function logosText(c) { return JSON.stringify({ at: c.at, names: c.logoNames, logos: c.logoUrls.length, dirs: c.logoDirs }) + "\n" + c.logoRecords + "\n" + c.logoLines.join("\n"); }
 
-const args = process.argv.slice(2), up = args.indexOf("--upload"), base = up >= 0 ? args.splice(up, 2)[1] : "";
-const list = args.length ? args : COUNTRIES, from = Date.now() - 3 * 3600000, to = Date.now() + 31 * 3600000;   // the screens ask 4 h back to 26 h ahead, every 6 hours
-fs.mkdirSync(OUT, { recursive: true });
-let failed = 0;
-for (const cc of list) {
-    const t0 = Date.now();
-    console.log(cc + ":");
-    try {
-        const c = await country(cc, from, to);
-        if (!c.channels) { console.log("  nothing"); continue; }
-        const size = c.shards.reduce((a, s) => a + s.length, 0);
-        console.log("  " + c.channels + " channels, " + c.names + " names, " + c.programmes + " programmes, " + (size / 1048576).toFixed(1) + " MB in " + c.shards.length + " shard(s), index " + (c.records.length / 1024).toFixed(0) + " KB, " + ((Date.now() - t0) / 1000).toFixed(0) + " s");
-        // every name of the index found again, its programmes whole
-        for (let i = 0; i < c.records.length; i += 21) {
-            const r = c.records.substr(i + 11, 10), f = c.shards[parseInt(r.slice(0, 2), 36)].substr(parseInt(r.slice(2, 6), 36), parseInt(r.slice(6), 36));
-            if (!/^\[\[\d+,\d+,/.test(f) || !/\]\]$/.test(f)) throw new Error("a broken record at " + i / 21);
-        }
-        if (base) { const r = await upload(base, c); console.log("  sent: " + JSON.stringify(r)); }
-        else fs.writeFileSync(path.join(OUT, cc + ".json"), JSON.stringify(c));
-    } catch (e) { failed++; console.log("  failed: " + e.message); }
+/* Run, not imported (tools/logos-check.mjs imports it to check the logos) */
+const self = fileURLToPath(import.meta.url), run = !!process.argv[1] && path.resolve(process.argv[1]).toLowerCase() === self.toLowerCase();
+if (run) {
+    const args = process.argv.slice(2), up = args.indexOf("--upload"), base = up >= 0 ? args.splice(up, 2)[1] : "";
+    const list = args.length ? args : COUNTRIES, from = Date.now() - 3 * 3600000, to = Date.now() + 31 * 3600000;   // the screens ask 4 h back to 26 h ahead, every 6 hours
+    fs.mkdirSync(OUT, { recursive: true });
+    let failed = 0;
+    for (const cc of list) {
+        const t0 = Date.now();
+        console.log(cc + ":");
+        try {
+            const c = await country(cc, from, to);
+            if (!c.channels) { console.log("  nothing"); continue; }
+            const size = c.shards.reduce((a, s) => a + s.length, 0);
+            console.log("  " + c.channels + " channels, " + c.names + " names, " + c.programmes + " programmes, " + (size / 1048576).toFixed(1) + " MB in " + c.shards.length + " shard(s), index " + (c.records.length / 1024).toFixed(0) + " KB, " + ((Date.now() - t0) / 1000).toFixed(0) + " s");
+            // every name of the index found again, its programmes whole
+            for (let i = 0; i < c.records.length; i += 21) {
+                const r = c.records.substr(i + 11, 10), f = c.shards[parseInt(r.slice(0, 2), 36)].substr(parseInt(r.slice(2, 6), 36), parseInt(r.slice(6), 36));
+                if (!/^\[\[\d+,\d+,/.test(f) || !/\]\]$/.test(f)) throw new Error("a broken record at " + i / 21);
+            }
+            // (2.1.3) the logos: every record points to an address of the list
+            for (let i = 0; i < c.logoRecords.length; i += 14) if (!c.logoUrls[parseInt(c.logoRecords.substr(i + 11, 3), 36)]) throw new Error("a broken logo record at " + i / 14);
+            console.log("  logos: " + c.logoUrls.length + " for " + c.logoNames + " names, " + (logosText(c).length / 1024).toFixed(0) + " KB");
+            if (base) { const r = await upload(base, c); console.log("  sent: " + JSON.stringify(r)); }
+            else fs.writeFileSync(path.join(OUT, cc + ".json"), JSON.stringify(c));
+        } catch (e) { failed++; console.log("  failed: " + e.message); }
+    }
+    if (failed) { console.log(failed + " countries failed"); process.exitCode = failed === list.length ? 1 : 0; }
 }
-if (failed) { console.log(failed + " countries failed"); process.exitCode = failed === list.length ? 1 : 0; }

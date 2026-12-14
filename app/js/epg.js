@@ -137,12 +137,32 @@
        a programme without a real title ("Journal", "Météo", "Programmes de nuit"…): the logo stays. */
     var NO_ART = /^(le |la |les )?(journal|jt|info|infos|flash|news|m[ée]t[ée]o|weather|direct|live|en direct|programmes? de nuit|fin des programmes|t[ée]l[ée]achat|teleshopping|no information|pas d'information|[àa] suivre|coming up|off air|hors antenne|pause|interlude)\b/i;
     var NOT_ART_CAT = /\b(sports?|news|info|actualit[ée]s?|xxx|adult[eos]*|18\+|ppv|radio)\b/i;
+    /* (2.2, #105) In this order: the guide's own picture when it loads and is landscape (a poster of 961 x 1439 cropped to
+       a 16:9 card loses most of it; a broken address is as good as none); then TMDB's backdrop of the title the guide
+       names by its TMDB id (that very title, or nothing: never a remake's); then TMDB's by the programme's title. The
+       card shows the last picture of the channel, or its logo, when none of them is there. */
+    var picOk = {};
+    function picTest(url) {
+        if (url in picOk) return Promise.resolve(picOk[url]);
+        return new Promise(function (res) {
+            var im = new Image(), done = false, slow = setTimeout(function () { fin(false, true); }, 8000);
+            function fin(ok, timedOut) { if (done) return; done = true; clearTimeout(slow); if (!timedOut) picOk[url] = ok; res(ok); }
+            im.onload = function () { fin(im.naturalWidth >= 1.2 * im.naturalHeight); };
+            im.onerror = function () { fin(false); };
+            im.src = url;
+        });
+    }
     function artOf(ch, p) {
         if (!p) return Promise.resolve("");
-        if (p[5]) return Promise.resolve(p[5]);
+        var bits = String(p[5] || "").split("\n"), url = /^https?:\/\//i.test(bits[0]) ? bits[0] : "", tm = /^tmdb:(movie|tv)\/(\d+)$/.exec(bits[1] || "");
         var t = String(p[2] || "").trim(), cat = TV.data.catOf ? TV.data.catOf(ch) : null;
-        if (t.length < 3 || NO_ART.test(t) || (cat && NOT_ART_CAT.test(cat.name || "")) || !TV.meta || !TV.meta.progArt) return Promise.resolve("");
-        return TV.meta.progArt(t);
+        var byTitle = !(t.length < 3 || NO_ART.test(t) || (cat && NOT_ART_CAT.test(cat.name || "")));
+        return (url ? picTest(url) : Promise.resolve(false)).then(function (ok) {
+            if (ok) return url;
+            if (!TV.meta) return "";
+            if (tm && TV.meta.backdropOf) return TV.meta.backdropOf(tm[1], tm[2]);
+            return byTitle && TV.meta.progArt ? TV.meta.progArt(t) : "";
+        });
     }
 
     /* ---------- XMLTV through the helper ---------- */
@@ -160,6 +180,7 @@
         var g = loadingGen = gen;
         var cat = TV.data.catalog();
         if (!cat) return Promise.resolve();
+        glogoLoad().then(giveKept);              // (2.1.3) the guides' logos kept from before, at once
         if (!force && Date.now() - loadedAt < MAX_AGE) return Promise.resolve();
         if (!cat.epg.length) {                     // no guide from the provider: the ones you added
             // (2.0) and the public ones APL TV's server has made ready (light for the screen; never the files here)
@@ -215,10 +236,15 @@
             var map = epgMap();
             Object.keys(map).forEach(function (k) { if (map[k].id && (map[k].src || src.id) === src.id) ids[map[k].id] = 1; });   // the guides chosen by hand
             var all = Object.keys(ids), big = bigGuide(all.length), now0 = Date.now();
-            var from = now0 - (big ? 2 : 4) * 3600 * 1000, to = now0 + (big ? 12 : 26) * 3600 * 1000, descUntil = now0 + (big ? 3 : 6) * 3600 * 1000;
+            /* (2.1.5) a device of 1.5 GB or less (TV.LOW_RAM): 7 hours (1 before, 6 after), plots for the next 2. A Fire TV
+               Stick of 0.9 GB with two playlists (360,000 movies and series, 9,000 channels) lost its page as the second
+               guide or the public ones came on top (crash reports #128 and #135); the later hours still come when the
+               guide is scrolled to them (wantLater) */
+            var tight = big && TV.LOW_RAM, before = tight ? 1 : big ? 2 : 4, after = tight ? 6 : big ? 12 : 26;
+            var from = now0 - before * 3600 * 1000, to = now0 + after * 3600 * 1000, descUntil = now0 + (tight ? 2 : big ? 3 : 6) * 3600 * 1000;
             win[src.id] = big ? { url: e.url, from: from, to: to } : null;
             laterTo = {};
-            TV.log("guide: asking the helper for " + all.length + " channels" + (big ? ", " + BATCH + " at a time, 14 hours" : ""));
+            TV.log("guide: asking the helper for " + all.length + " channels" + (big ? ", " + BATCH + " at a time, " + (before + after) + " hours" : ""));
             var parts = [], keep = {}, have = {}, guideAll = null, total = 0;
             for (var i = 0; i < all.length || i === 0; i += big ? BATCH : Math.max(all.length, 1)) parts.push(all.slice(i, i + (big ? BATCH : all.length)));
             function ask(list, first) {
@@ -328,7 +354,8 @@
             var p = keep[i];
             s[i] = Math.round(p[0] / 1000) - BASE; e[i] = Math.round(p[1] / 1000) - BASE; t[i] = unq(p[2]);
             if (p[3] && p[0] < plotUntil) { var pl = unq(p[3]); d = d || new Array(n); d[i] = pl.length > 240 ? pl.slice(0, 240) + "…" : pl; }
-            if (p[4] && p[0] < plotUntil && /^https?:\/\//i.test(p[4])) { im = im || new Array(n); im[i] = p[4]; }
+            // (2.2, #105) an address, and/or after a line break the guide's TMDB id ("\ntmdb:movie/603", service.js progPic)
+            if (p[4] && p[0] < plotUntil && /^(https?:\/\/|\ntmdb:)/i.test(p[4])) { im = im || new Array(n); im[i] = p[4]; }
         }
         return { s: s, e: e, t: t, d: d, im: im, n: n };
     }
@@ -392,11 +419,16 @@
         if (c.epg) { var ik = "#id:" + String(c.epg).toLowerCase(); names[ik] = 1; (byName[ik] = byName[ik] || []).push(c); }
     }
     /* A guide's channel logos (<icon src>, from the helper's /epg/match): given to the channels that have none of their own
-       (the provider's logo always wins). A helper from before answers no icons. */
+       (the provider's logo always wins). A helper from before answers no icons. (2.1.3) A channel with its own logo keeps
+       the guide's too, in case the screen can't show its own (guideLogo below) */
     function giveLogos(j, byName) {
         var n = 0, icons = (j && j.icons) || {};
         Object.keys(icons).forEach(function (k) {
-            (byName[k] || []).forEach(function (c) { if (!c.logo && icons[k]) { c.logo = icons[k]; c.glogo = 1; n++; } });
+            (byName[k] || []).forEach(function (c) {
+                if (!icons[k]) return;
+                if (!c.logo) { c.logo = icons[k]; c.glogo = 1; n++; }
+                if (glogo[c.id] === undefined && /^https:\/\//i.test(icons[k])) glogo[c.id] = icons[k];
+            });
         });
         return n;
     }
@@ -498,11 +530,13 @@
         /* (2.0) APL TV's server has them made ready (tools/guides, every 6 hours): 30 countries. (2.0.3) A big account 12, a
            screen with little memory 6: each country's answer is one more list for the page to read and keep, and the
            crash reports of 09/12 were big accounts and small screens closing while the guides came. */
-        var viaCloud = TV.SMALL || TV.LOW_RAM ? 6 : TV.data.big && TV.data.big() ? 12 : 30;
+        // (2.1.5) 1.5 GB or less: 2 there too (crash report #128: a Fire TV Stick of 0.9 GB closed as 6 countries came in)
+        var viaCloud = TV.LOW_RAM ? 2 : TV.SMALL ? 6 : TV.data.big && TV.data.big() ? 12 : 30;
         var codes = Object.keys(by).filter(function (k) { return by[k].length >= 3; }).sort(function (a, b) { return by[b].length - by[a].length; }).slice(0, TV.cloud && TV.cloud.ok() ? viaCloud : heavy);
         if (!codes.length) return Promise.resolve();
         TV.log("extra guides: " + total + " channels without programmes, countries " + codes.join(" "));
-        var from = Date.now() - 4 * 3600 * 1000, to = Date.now() + 26 * 3600 * 1000, found = 0;
+        // (2.1.5) 1.5 GB or less: the hours the provider's guide keeps there (1 before, 6 after), not 30
+        var from = Date.now() - (TV.LOW_RAM ? 1 : 4) * 3600 * 1000, to = Date.now() + (TV.LOW_RAM ? 6 : 26) * 3600 * 1000, found = 0;
         /* (2.0) A country's public guide from APL TV's data server (tools/data/worker.js): the server has read
            iptv-epg.org's and epg.pw's files (the United States': 60 MB compressed) and gives back only the channels
            asked for, as the helper gave them. The S7 read 12 countries' files in 96 s for 1,421 channels. Not there
@@ -517,7 +551,12 @@
                 if (!j) return false;
                 if (g !== gen) return true;
                 var n = 0;
-                Object.keys(j.chans || {}).forEach(function (k) { var l = slim(j.chans[k]); (byName[k] || []).forEach(function (c) { extra[c.id] = l; n++; }); });
+                Object.keys(j.chans || {}).forEach(function (k) {
+                    var got = j.chans[k];
+                    // (2.1.5) 1.5 GB or less: only the hours kept here (the server sends its whole window)
+                    if (TV.LOW_RAM && Array.isArray(got)) got = got.filter(function (p) { return p[1] > from && p[0] < to; });
+                    var l = slim(got); (byName[k] || []).forEach(function (c) { extra[c.id] = l; n++; });
+                });
                 found += n;
                 TV.log("extra guide " + code.toUpperCase() + " (APL TV's server): " + n + " of " + still.length + " channels");
                 if (n) fire();
@@ -578,6 +617,128 @@
                 }, function (e) { TV.log("your guide " + url.split("/")[2] + ": " + e.message); });
             });
         }, Promise.resolve()).then(function () { if (g === gen) { mine = next; fire(); } });
+    }
+
+    /* ---------- (2.1.3, #66 #84) a channel's logo from the public guides ----------
+       A channel whose playlist gives no logo (a Stalker portal's empty fields, #84), or whose own logo the screen can't
+       show (a provider's logos on a plain http server, refused by a Samsung on Tizen 10, #66): the logo of the same
+       channel in the public guides (their <icon>), found by its name and its guide id as its programmes are, by APL TV's
+       server (tools/guides keeps them next to the programmes). Asked for the channels the screen draws (js/ui.js), those
+       of a moment together, 300 at most a request; the answer kept for each channel here and in the screen's storage for
+       a week, the channels without one too, so a channel is asked once, never at each drawing. Not with the guide off. */
+    var glogo = {};               // channel id -> the guide's logo ("" none)
+    var gDay = {};                // channel id -> the day its logo was found (those kept in the screen's storage)
+    var gMiss = {};               // channel id -> when it could not be asked (no server, no country): not again for 10 minutes
+    var gWait = {}, gQueue = [], gTimer = null, gBusy = false, gLoad = null, gSave = null, gNoServer = false, gFound = 0, gAsked = 0, gSaid = 0;
+    var GLOGO_DAYS = 7, GLOGO_BATCH = 300, GLOGO_KEEP = 20000;
+    function today() { return Math.floor(Date.now() / 86400000); }
+    function guideLogo(ch, cb) {
+        var id = ch && ch.id;
+        if (!id) { cb(""); return; }
+        if (glogo[id] !== undefined) { cb(glogo[id]); return; }
+        if (gMiss[id] && Date.now() - gMiss[id] < 10 * 60000) { cb(""); return; }
+        if (gWait[id]) { gWait[id].push(cb); return; }
+        gWait[id] = [cb];
+        gQueue.push(ch);
+        if (!gTimer && !gBusy) gTimer = setTimeout(askLogos, 250);
+    }
+    // what the screen's storage has (once); the channels without a logo of their own get theirs at once
+    function glogoLoad() {
+        if (!gLoad) gLoad = (TV.idb ? TV.idb.get("glogos") : Promise.resolve(null)).then(function (s) {
+            var day = today();
+            if (!s || s.v !== 1 || !s.m || !s.d) return;
+            Object.keys(s.m).forEach(function (id) {
+                var e = s.m[id];
+                if (!e || !(day - e[0] < GLOGO_DAYS) || glogo[id] !== undefined || (e.length > 1 && s.d[e[1]] === undefined)) return;
+                glogo[id] = e.length > 1 ? s.d[e[1]] + e[2] : "";
+                gDay[id] = e[0];
+            });
+        }, function () {});
+        return gLoad;
+    }
+    // (a new catalog's channels: their kept logos again, js/data.js makes new ones at each refresh)
+    function giveKept() {
+        if (!TV.data || !TV.data.channel) return;
+        Object.keys(glogo).forEach(function (id) { var c = glogo[id] && TV.data.channel(id); if (c && !c.logo) { c.logo = glogo[id]; c.glogo = 1; } });
+    }
+    function settle(c, url, keep) {
+        if (url || keep) glogo[c.id] = url; else gMiss[c.id] = Date.now();
+        if (keep) { gDay[c.id] = today(); if (!gSave) gSave = setTimeout(glogoSave, 5000); }
+        if (url && !c.logo) { c.logo = url; c.glogo = 1; }
+        var w = gWait[c.id];
+        delete gWait[c.id];
+        (w || []).forEach(function (f) { try { f(url); } catch (e) {} });
+    }
+    // kept as data.js keeps its pictures: each folder once; the newest GLOGO_KEEP channels
+    function glogoSave() {
+        gSave = null;
+        var ids = Object.keys(gDay), dirs = [], at = {}, m = {};
+        if (ids.length > GLOGO_KEEP) ids = ids.sort(function (a, b) { return gDay[b] - gDay[a]; }).slice(0, GLOGO_KEEP);
+        ids.forEach(function (id) {
+            var u = glogo[id] || "", k = u.lastIndexOf("/") + 1, d = u.slice(0, k);
+            if (!u) { m[id] = [gDay[id]]; return; }
+            if (at[d] === undefined) { at[d] = dirs.length; dirs.push(d); }
+            m[id] = [gDay[id], at[d], u.slice(k)];
+        });
+        if (TV.idb) TV.idb.set("glogos", { v: 1, d: dirs, m: m });
+    }
+    function logoKeys(c) {
+        var out = [];
+        if (c.epg) out.push("#id:" + String(c.epg).toLowerCase());
+        var k = compact(c.cname || c.name);
+        if (k) out.push(k);
+        return out;
+    }
+    function askLogos() {
+        gTimer = null;
+        if (gBusy) return;
+        gBusy = true;
+        var batch = [];
+        glogoLoad().then(function () {
+            var q = {}, codesOf = {}, n = 0;
+            while (gQueue.length && batch.length < GLOGO_BATCH) {
+                var c = gQueue.shift();
+                if (!gWait[c.id]) continue;
+                if (glogo[c.id] !== undefined) { settle(c, glogo[c.id], false); continue; }
+                var ct = TV.data && TV.data.catOf ? TV.data.catOf(c) : {}, codes = ct.adult ? [] : countriesOf(ct).slice(0, 3);
+                // nothing to ask (no country, the server not there, the guide off): its name, this time only
+                if (!codes.length || gNoServer || off() || !TV.cloud || !TV.cloud.ok()) { settle(c, "", false); continue; }
+                codesOf[c.id] = codes;
+                logoKeys(c).forEach(function (k) { codes.forEach(function (code) { var l = q[code] = q[code] || {}; if (!l[k]) { l[k] = 1; n++; } }); });
+                batch.push(c);
+            }
+            if (!batch.length) return;
+            var body = {};
+            Object.keys(q).forEach(function (code) { body[code] = Object.keys(q[code]); });
+            return TV.cloud.post("/v1/logos", { q: body }, 20000).then(function (j) {
+                var logos = (j && j.logos) || {}, got = 0;
+                batch.forEach(function (c) {
+                    var codes = codesOf[c.id], keys = logoKeys(c), url = "", known = false;
+                    for (var i = 0; i < codes.length && !url; i++) {
+                        var l = logos[codes[i]];
+                        if (!l) continue;
+                        known = true;
+                        for (var k = 0; k < keys.length && !url; k++) url = l[keys[k]] || "";
+                    }
+                    if (url) got++;
+                    // kept only when the server has logos for its country (a country it has none for yet: asked another day)
+                    settle(c, url, known);
+                });
+                gAsked += batch.length; gFound += got;
+                if (gSaid++ < 3) TV.log("guide logos (APL TV's server): " + got + " of " + batch.length + " channels, " + n + " names asked" + (gAsked > batch.length ? " (" + gFound + " of " + gAsked + " in all)" : ""));
+            }, function (e) {
+                // a server from before 2.1.3 (no /v1/logos): not asked again this session; its name meanwhile
+                if (e && (e.status === 404 || e.status === 405)) gNoServer = true;
+                if (gSaid++ < 3) TV.log("guide logos: " + (e && e.message));
+                batch.forEach(function (c) { settle(c, "", false); });
+            });
+        }).then(function () {
+            gBusy = false;
+            if (gQueue.length && !gTimer) gTimer = setTimeout(askLogos, 250);
+        }, function () {
+            gBusy = false;
+            batch.forEach(function (c) { if (gWait[c.id]) settle(c, "", false); });     // never a card left waiting
+        });
     }
 
     /* ---------- Xtream short guide, for the channels on screen ---------- */
@@ -725,6 +886,6 @@
         });
     }
 
-    TV.epg = { plotOf: plotOf, searchProgrammes: searchProgrammes, searchReplay: searchReplay, busy: function () { return extraBusy || !!loading; }, prune: prune, now: now, at: at, range: range, artOf: artOf, list: list, has: has, wantPast: wantPast, lighten: lighten, reExtra: reExtra, progress: progress, loadAll: loadAll, ensure: ensure, clear: clear, onUpdate: onUpdate, b64: b64, scan: scan, scanSlices: scanSlices, ahead: ahead,
+    TV.epg = { guideLogo: guideLogo, plotOf: plotOf, searchProgrammes: searchProgrammes, searchReplay: searchReplay, busy: function () { return extraBusy || !!loading; }, prune: prune, now: now, at: at, range: range, artOf: artOf, list: list, has: has, wantPast: wantPast, lighten: lighten, reExtra: reExtra, progress: progress, loadAll: loadAll, ensure: ensure, clear: clear, onUpdate: onUpdate, b64: b64, scan: scan, scanSlices: scanSlices, ahead: ahead,
                chosen: chosen, setChannelGuide: setChannelGuide, guideSearch: guideSearch, hasGuideList: function () { return Object.keys(guideNames).length > 0; } };
 })(window);

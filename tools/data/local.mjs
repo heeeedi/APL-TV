@@ -20,9 +20,13 @@ const worker = (await import(pathToFileURL(copy).href + "?" + Date.now())).defau
 
 /* D1, in memory: the statements worker.js sends, and nothing else */
 function memD1() {
-    const index = new Map(), shards = new Map();
+    const index = new Map(), shards = new Map(), logos = new Map();
     function run(sql, a) {
         if (/^CREATE TABLE/.test(sql)) return { results: [] };
+        // (2.1.3) the logos
+        if (/^INSERT OR REPLACE INTO guide_logos \(cc, v, at, head, idx, urls\)/.test(sql)) { logos.set(a[0], { cc: a[0], v: a[1], at: a[2], head: a[3], idx: a[4], urls: a[5] }); return {}; }
+        if (/^SELECT at, head, idx, urls FROM guide_logos WHERE cc = \?$/.test(sql)) { const r = logos.get(a[0]); return { results: r ? [r] : [] }; }
+        if (/^SELECT cc, head FROM guide_logos$/.test(sql)) return { results: [...logos.values()] };
         if (/^DELETE FROM guide_index WHERE cc = \?$/.test(sql)) { index.delete(a[0]); return {}; }
         if (/^DELETE FROM guide_shard WHERE cc = \? AND v != \?$/.test(sql)) { for (const k of [...shards.keys()]) { const [cc, v] = k.split("|"); if (cc === a[0] && +v !== a[1]) shards.delete(k); } return {}; }
         if (/^INSERT OR REPLACE INTO guide_shard/.test(sql)) { shards.set(a[0] + "|" + a[1] + "|" + a[2], a[3]); return {}; }
@@ -37,7 +41,7 @@ function memD1() {
         throw new Error("memD1 does not know: " + sql);
     }
     const stmt = (sql, a = []) => ({ bind: (...b) => stmt(sql, b), run: async () => run(sql, a), all: async () => run(sql, a), first: async () => (run(sql, a).results || [])[0] || null, _: () => run(sql, a) });
-    return { prepare: (sql) => stmt(sql), batch: async (list) => list.map((s) => s._()), _index: index, _shards: shards };
+    return { prepare: (sql) => stmt(sql), batch: async (list) => list.map((s) => s._()), _index: index, _shards: shards, _logos: logos };
 }
 // the server's own TMDB key (the secret TMDB_KEY on Cloudflare): here the one of app/js/keys.local.js, never printed
 let localKey = "";
@@ -65,7 +69,10 @@ const call = async (method, p, body, headers) => {
 // a compiled country (tools/guides/out) sent as the workflow sends it
 async function sendCountry(c, token) {
     for (let s = 0; s < c.shards.length; s++) { const r = await call("PUT", "/v1/guides/" + c.cc + "/" + c.at + "/" + s, c.shards[s], { Authorization: "Bearer " + token }); if (r.status !== 200) return r; }
-    return call("PUT", "/v1/guides/" + c.cc + "/" + c.at + "/index", JSON.stringify({ at: c.at, from: c.from, to: c.to, shards: c.shards.length, channels: c.channels, names: c.names }) + "\n" + c.records, { Authorization: "Bearer " + token });
+    const r = await call("PUT", "/v1/guides/" + c.cc + "/" + c.at + "/index", JSON.stringify({ at: c.at, from: c.from, to: c.to, shards: c.shards.length, channels: c.channels, names: c.names }) + "\n" + c.records, { Authorization: "Bearer " + token });
+    // (2.1.3) then its logos, as compile.mjs sends them (a file compiled before 2.1.3 has none)
+    if (r.status === 200 && c.logoRecords) r.logos = await call("PUT", "/v1/guides/" + c.cc + "/" + c.at + "/logos", JSON.stringify({ at: c.at, names: c.logoNames, logos: c.logoUrls.length, dirs: c.logoDirs }) + "\n" + c.logoRecords + "\n" + c.logoLines.join("\n"), { Authorization: "Bearer " + token });
+    return r;
 }
 const OUT = path.join(here, "../guides/out");
 
@@ -74,7 +81,7 @@ if (!test) {
     for (const f of fs.existsSync(OUT) ? fs.readdirSync(OUT) : []) {
         const c = JSON.parse(fs.readFileSync(path.join(OUT, f), "utf8"));
         const r = await sendCountry(c, token);
-        console.log("guide " + c.cc + ": " + (r.status === 200 ? c.channels + " channels" : r.t));
+        console.log("guide " + c.cc + ": " + (r.status === 200 ? c.channels + " channels" + (r.logos ? ", logos " + (r.logos.status === 200 ? c.logoNames + " names" : r.logos.t) : "") : r.t));
     }
     http.createServer((req, res) => {
         const chunks = [];
@@ -173,8 +180,12 @@ if (!test) {
     ok(JSON.stringify(r.j.chans.tf1) === JSON.stringify(r.j.chans["#id:tf1.fr"]), "the same channel for its name and its guide id");
     r = await call("POST", "/v1/guide", JSON.stringify({ cc: "de", names }), { "Content-Type": "application/json" });
     ok(r.status === 404, "a country not here: 404");
+    // (2.1.3) the channels' logos of the same guides (tools/logos-check.mjs checks them closer, without the network)
+    t0 = Date.now();
+    r = await call("POST", "/v1/logos", JSON.stringify({ q: { fr: names.slice(0, 600), de: ["zdf"] } }), { "Content-Type": "application/json" });
+    ok(r.status === 200 && r.j.logos.fr && /^https:\/\//.test(r.j.logos.fr.tf1 || "") && !r.j.logos.fr.nothinglikethis && !("de" in r.j.logos), "France's logos: " + r.j.found + " of " + r.j.asked + " names in " + (Date.now() - t0) + " ms, " + (r.t.length / 1024).toFixed(1) + " KB, TF1's " + (r.j.logos.fr && r.j.logos.fr.tf1));
     r = await get("/v1/guides");
-    ok(r.status === 200 && r.j.guides.length === 2, "the list: " + r.j.guides.map((g) => g.cc + " " + g.channels).join(", "));
+    ok(r.status === 200 && r.j.guides.length === 2 && r.j.guides[0].logos > 0, "the list: " + r.j.guides.map((g) => g.cc + " " + g.channels + " (" + g.logos + " names with a logo)").join(", "));
     // a new version: the old shards let go
     const fr2 = Object.assign({}, fr, { at: fr.at + 1000 });
     r = await sendCountry(fr2, good);

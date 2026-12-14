@@ -12,7 +12,7 @@ La TV en direct avec un vrai guide, les films et les séries avec leurs images, 
 **Téléphone et tablette :** iPhone · iPad · Android<br>
 **Ordinateur :** Windows · Mac · Linux · Steam Deck
 
-Gratuit. Créé par **Knikt** (Gero Corp.), l'auteur d'[APL Launcher](https://github.com/Knikt/APL-Launcher). [aplsuite.com](https://aplsuite.com)
+Gratuit. Créé par **Knikt** (Gero Corp.), l'auteur d'[APL Launcher](https://github.com/Knikt/APL-Launcher). [aplsuite.com](https://aplsuite.com) · [contact@aplsuite.com](mailto:contact@aplsuite.com)
 
 [![Latest version](https://img.shields.io/github/v/release/Knikt/APL-TV?label=version)](https://github.com/Knikt/APL-TV/releases/latest) [![r/APLSuite](https://img.shields.io/badge/reddit-r%2FAPLSuite-ff4500?logo=reddit&logoColor=white)](https://www.reddit.com/r/APLSuite/) [![License: PolyForm Strict 1.0.0](https://img.shields.io/badge/license-PolyForm%20Strict%201.0.0-555)](LICENSE)
 
@@ -33,6 +33,7 @@ Chaque fichier est sur la page [Releases](../../releases/latest), avec son SHA25
 | Ton écran | Le plus simple | Le fichier |
 |---|---|---|
 | **Samsung** (Tizen 6 ou plus récent) | [APL Launcher Setup](https://github.com/Knikt/APL-Launcher/releases/latest) sur un PC Windows : un interrupteur, et il garde APL TV à jour | [`apl-tv.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv.wgt) |
+| **Samsung de 2018 à 2020** (Tizen 4.0 à 5.5) | À la main, dans le mode développeur de l'écran (voir [Installation](#samsung-tizen)) | [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt) |
 | **LG** (webOS) | Le mode développeur de LG, ou la Homebrew Channel sur une TV rootée | [`apl-tv-lg-webos.ipk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-lg-webos.ipk) |
 | **Android TV, Google TV, Fire TV** | Dans l'app Downloader, tape le code **9141513** | [`apl-tv-android.apk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-android.apk) |
 | **Téléphone et tablette Android** | Ouvre le `.apk` sur le téléphone (Google Play bientôt) | [`apl-tv-android.apk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-android.apk) |
@@ -47,8 +48,10 @@ Ensuite, ajoute ta playlist : sur une TV, APL TV affiche un QR code et tu tapes 
 
 - **Sur tous les écrans.** APL TV marche maintenant sur iPhone, iPad, téléphones et tablettes Android, Windows, Mac, Linux et le Steam Deck, avec les mêmes fonctions que sur la TV. Sur un téléphone, il est fait pour le doigt : l'accueil comme dans l'app Apple TV, une barre d'onglets en verre dont la bulle suit ton doigt, le défilement du téléphone et le glissement depuis le bord pour revenir, debout ou couché, et un pincement qui remplit l'écran avec la vidéo, comme sur YouTube. Sur un ordinateur : la souris, le clavier et les manettes.
 - **Un compte APL TV, seulement si tu en veux un.** Tes profils, Reprendre, Ma liste, l'historique et les réglages sur chaque écran, chiffrés sur ton écran avant de partir. Tes playlists et tes comptes restent sur chaque écran, sauf si tu actives Synchroniser playlists et comptes : ils sont alors sur tes autres écrans aussi, chiffrés de la même façon. Une TV se connecte avec un QR code.
-- **Les profils et Qui regarde ?**, comme sur Netflix, chacun avec sa liste, son historique et ses suggestions, et des **profils enfants** avec seulement les chaînes, catalogues et titres que tu autorises.
-- **Multi-écran, image dans l'image et chaîne de secours.** Jusqu'à quatre chaînes à la fois, avec des dispositions enregistrées et le son qui suit la case choisie ; un match de Sports s'ouvre directement en multi-écran. La vidéo continue dans un coin pendant que tu navigues. Quand une chaîne coupe, la même chaîne d'une autre playlist prend le relais.
+- **Les profils et Qui regarde ?**, comme sur Netflix, chacun avec sa liste, son historique, ses suggestions, sa langue d'interface, ses langues audio et de sous-titres et son onglet Sports ; ta photo en haut ouvre Qui regarde ?. Les **profils enfants** voient les titres classés pour leur âge dans ton pays, et seulement les chaînes et catalogues que tu autorises.
+- **Multi-écran, image dans l'image et chaîne de secours.** Jusqu'à quatre chaînes à la fois, avec des dispositions enregistrées et le son qui suit la case choisie ; un match de Sports s'ouvre directement en multi-écran. La vidéo continue dans un coin pendant que tu navigues. Quand une chaîne coupe, la même chaîne d'une autre playlist prend le relais. **Serveurs de secours** : quand le serveur de ton fournisseur ne répond pas, les autres adresses qu'il t'a données prennent le relais.
+- **H.265 (HEVC) et AV1.** APL TV sait quels formats ton écran décode, et Réglages › Lecture › Format vidéo met d'abord celui que tu préfères. Les versions des épisodes d'une série se choisissent, comme pour un film.
+- **Les Samsung de 2018 à 2020** (Tizen 4.0 à 5.5) ont leur propre paquet, [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt).
 - **Enregistrements.** Une chaîne tout de suite, un programme du guide à son heure, toutes les diffusions d'un programme, ou un match de Sports, sur une clé USB (TV) ou dans ton dossier Vidéos (ordinateur).
 - **Regarder ensemble.** Lance une soirée depuis le lecteur : tes amis tapent son code de 6 lettres et regardent le même titre à la même seconde, chacun depuis sa propre playlist. Pause, déplacements et épisode suivant pour tout le monde.
 - **Trouver quoi regarder.** Top 10 du jour, Sélection pour toi, Parce que tu as regardé, le Top 100, Surprends-moi, trois pouces pour noter, des badges pour les nouveaux épisodes et la 4K, un calendrier des prochains épisodes de tes séries, et les versions IMAX, Dolby Vision et Atmos reconnues. La recherche propose avant même que tu tapes et trouve les programmes passés que tu peux revoir.
@@ -160,6 +163,8 @@ Les captures n'utilisent que du contenu de démonstration : des films libres de 
 | Voix | L'Alexa de l'écran + la skill APL TV | La skill APL TV | La skill APL TV |
 | Mises à jour | Toutes seules | Toutes seules (et par la Homebrew Channel) | Toutes seules |
 
+Samsung de 2018 à 2020 (Tizen 4.0 à 5.5) : [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt), la même app sans l'assistant vocal de l'écran (Voice Interaction de Samsung arrive avec Tizen 6).
+
 **Téléphones, tablettes et ordinateurs**
 
 | | iPhone, iPad | Téléphone, tablette Android | Windows | Mac | Linux, Steam Deck |
@@ -207,6 +212,7 @@ Ce que les gens nous ont dit de leurs propres écrans, dans les issues et sur Re
 
 - **Avec APL Launcher Setup (conseillé).** Dans [APL Launcher Setup](https://github.com/Knikt/APL-Launcher/releases/latest), page Installer, active **Installer aussi APL TV**. Setup télécharge la dernière version d'ici, vérifie son SHA256, la signe avec ton certificat et l'installe sur l'écran. Le relancer met APL TV à jour et garde tes playlists.
 - **Avec Apps2Samsung.** APL TV est dans son catalogue.
+- **Un Samsung de 2018 à 2020 (Tizen 4.0 à 5.5).** Le paquet pour Tizen 6 y est refusé : signe et installe [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt) à la main, comme ci-dessous. Il se met ensuite à jour tout seul, comme l'autre.
 - **À la main, en mode développeur.** Active le mode développeur de l'écran (Apps, puis 1 2 3 4 5 sur la télécommande, Host PC IP = l'adresse de ce PC), puis signe à nouveau [`apl-tv.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv.wgt) pour ton écran et installe-le, par exemple avec la ligne de commande de Tizen Studio :
 
 ```powershell
@@ -305,7 +311,7 @@ Les deux sont faits pour aller ensemble : APL TV a le look du launcher, ses sons
 
 ## Questions
 
-Pose ta question sur [r/APLSuite](https://www.reddit.com/r/APLSuite/), le subreddit d'APL TV et d'APL Launcher, ou dans une [issue](../../issues/new/choose).
+Pose ta question sur [r/APLSuite](https://www.reddit.com/r/APLSuite/), le subreddit d'APL TV et d'APL Launcher, ou dans une [issue](../../issues/new/choose). Pour tout ce qui est privé (presse, partenariats, licence), écris à [contact@aplsuite.com](mailto:contact@aplsuite.com).
 
 **Quelles playlists marchent ?** Les liens M3U, les comptes Xtream, les portails Stalker (l'adresse du portail et une adresse MAC), ton propre serveur Jellyfin, Emby ou Plex, et les addons Stremio. Ajoutes-en autant que tu veux : quand il y en a plusieurs, chaque catégorie affiche le nom de sa playlist.
 
@@ -358,6 +364,7 @@ APL TV est gratuit, et son code source est visible par tous : tu peux le lire, a
 
 - Les contributions sont les bienvenues : [CONTRIBUTING.md](CONTRIBUTING.md) te permet de modifier le code pour proposer ta modification ici en pull request (en ouvrir une veut dire accepter son accord des contributeurs).
 - Les noms et les logos (APL TV, APL Launcher, APL Suite) ne font pas partie de la licence : voir [TRADEMARKS.md](TRADEMARKS.md).
+- Pour tout usage que la licence n'autorise pas, écris à [contact@aplsuite.com](mailto:contact@aplsuite.com).
 - Les versions d'avant la 2.0 ont été publiées sous licence MIT et la gardent.
 - Les bibliothèques et les polices des autres gardent leur propre licence (listées dans les Crédits).
 

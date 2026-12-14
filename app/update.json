@@ -1,16 +1,16 @@
 {
- "version": "2.1.2",
- "made": "2026-12-10T15:59:59.822Z",
+ "version": "2.2.0",
+ "made": "2026-12-13T14:10:17.905Z",
  "service": {
-  "version": "2.1.2",
+  "version": "2.2.0",
   "file": "service/service.js",
-  "size": 254915,
-  "sha256": "6987a5d55036f0b596324b675e7e98b2127fd8cd08a7ea9be8e6e288f5fba553"
+  "size": 265947,
+  "sha256": "1e7e8d2a7c6c2429092ee5f3e91122c41069b52d417dbfe90f30db89307d22c9"
  },
  "webos": {
-  "version": "2.1.2",
-  "url": "https://github.com/Knikt/APL-TV/releases/download/v2.1.2/apl-tv-v2.1.2-lg-webos.ipk",
-  "size": 1666312,
-  "sha256": "426fa815862e2cb2080f7421d830bd5237f7f50518b4b6800fcda8f79a1787b4"
+  "version": "2.2.0",
+  "url": "https://github.com/Knikt/APL-TV/releases/download/v2.2.0/apl-tv-v2.2.0-lg-webos.ipk",
+  "size": 1718812,
+  "sha256": "66e16b0c12f85deb34b11f8e115d6e12bb6f572a668e175affcd31bc54903817"
  }
 }

@@ -266,7 +266,9 @@
                 case "down":  ok = dy > 4;  primary = dy;  cross = gap(a.x, c.l, c.r) * this.cross + Math.abs(dx) * 0.3; break;
             }
             if (!ok) continue;
-            var score = primary + cross;
+            /* (2.1.3) to the side, a button on the same line first: buttons on two lines (a title's page on a phone),
+               Right from Play went down to Trailer, just below and a little to the right, before Versions beside it */
+            var score = primary + cross + ((dir === "left" || dir === "right") && gap(a.y, c.t, c.b) > 0 ? 100000 : 0);
             if (score < bestScore) { bestScore = score; best = i; }
         }
         return best;

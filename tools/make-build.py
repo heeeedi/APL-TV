@@ -96,7 +96,7 @@ TX_CLASSES = ("hero__desc", "hero__meta", "live__desc", "live__now", "live__next
               "lv__desc", "lcard__t", "lcard__p", "crow__name", "crow__prog", "osd__next", "pv__sub", "pz__plot", "srow__desc", "srow__label",
               "srow__value", "person__bio", "vod__iplot", "vod__imeta", "card__sub", "card__cap", "menu__item", "alert__msg", "frow__desc", "frow__label")
 TX_RE = re.compile(r"\.(" + "|".join(TX_CLASSES) + r")(?![\w-])")
-HTML_CLASSES = ("is-desktop", "is-phone", "is-touch", "is-webos", "lite", "no-gap", "has-phead", "has-tback", "is-kid", "is-oled",
+HTML_CLASSES = ("is-desktop", "is-phone", "is-touch", "is-webos", "lite", "no-gap", "no-grid", "has-phead", "has-tback", "is-kid", "is-oled",
                 "is-portrait", "is-wide", "focus-accent", "has-accent")
 
 def text_size_css():

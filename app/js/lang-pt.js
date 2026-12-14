@@ -828,6 +828,8 @@ window.TV_LANG_PT = {
     "Automatic Preview": "Prévia automática",
     "In Live TV, staying on a channel plays it behind the list. Off: a channel only plays when you press OK.":
         "Na TV ao vivo, ao ficar em um canal, ele é reproduzido atrás da lista. Desativado: um canal só é reproduzido quando você pressiona OK.",
+    "Back Keeps Playing": "Voltar continua a reproduzir",
+    "Back in the player keeps the movie or channel playing in a corner while you browse. Stop closes it. Off: Back stops it, as before.": "Voltar no reprodutor mantém o filme ou o canal num canto enquanto navega. Parar fecha-o. Desligado: Voltar para a reprodução, como antes.",
     "Autoplay Next Episode": "Reproduzir automaticamente o próximo episódio",
     "Off: near the end of an episode, the next one is only offered (with the series' picture, never a spoiler).":
         "Desativado: perto do fim de um episódio, o próximo só é sugerido (com a imagem da série, nunca um spoiler).",
@@ -1200,6 +1202,10 @@ window.TV_LANG_PT = {
     "Keep the Channel in the Guide": "Manter o canal no guia",
     "In the TV Guide, the channel you were watching keeps playing behind it while you look at the others. OK changes the channel.": "No guia de TV, o canal que você estava assistindo continua passando ao fundo enquanto você olha os outros. OK troca de canal.",
     /* Playlists turned off and on, their subscription's end, the background loading (#36) */
+    "Catalogs in Movies and Series": "Catálogos em Filmes e Séries",
+    "The lists of your addons (Popular, New, Featured, a catalog addon's) in Movies and Series, under Genres. Off: their titles only show in Search.": "As listas dos seus addons (Populares, Novos, Destaques, as de um addon de catálogo) em Filmes e Séries, em Gêneros. Desativado: os títulos só aparecem em Buscar.",
+    "Playlist Information First": "Informações da lista primeiro",
+    "On a title's page, an episode and a cover: this playlist's own plot, genres, director, cast, runtime, year, rating and backdrop, TMDB only filling what it lacks. Off: TMDB's first.": "Na página de um título, num episódio e numa capa: a sinopse, os gêneros, a direção, o elenco, a duração, o ano, a nota e o fundo desta lista, e o TMDB só completa o que falta. Desativado: primeiro as do TMDB.",
     "Use This Playlist": "Usar esta lista",
     "Off: its channels, movies and series leave APL TV until you turn it on again. Nothing is deleted.": "Desativada: os canais, filmes e séries dela saem do APL TV até você ativá-la de novo. Nada é excluído.",
     "Loading in the Background": "Carregando em segundo plano",
@@ -1304,6 +1310,7 @@ window.TV_LANG_PT = {
     "Normal speed": "Velocidade normal",
     "Speed {n}": "Velocidade {n}",
     "Press Back again to stop": "Pressione Voltar de novo para parar",
+    "The paused programme will be lost. Press again to continue.": "O programa em pausa será perdido. Pressione de novo para continuar.",
     "Its series and movies that your playlists have": "As séries e filmes dele que estão nas suas listas",
     "Popular Series": "Séries populares",
     "Popular Movies": "Filmes populares",
@@ -1921,5 +1928,38 @@ window.TV_LANG_PT = {
     "Refresh Channels Only": "Atualizar só os canais",
     "Faster: the channels and their categories again, the movies and series stay as they are.": "Mais rápido: os canais e as categorias de novo, os filmes e as séries ficam como estão.",
     /* 2.1 #92 */
-    "{lang}: first on every match": "{lang}: primeiro em cada jogo"
+    "{lang}: first on every match": "{lang}: primeiro em cada jogo",
+    /* 2.1.3 #97 */
+    "This channel can't play on a computer.": "Este canal não pode ser reproduzido em um computador.",
+    "This video can't play on a computer.": "Este vídeo não pode ser reproduzido em um computador.",
+    "Its picture is in {picture} and its sound in {sound}, formats this computer can't play. It plays on a TV.": "A imagem está em {picture} e o som em {sound}, formatos que este computador não reproduz. Funciona em uma TV.",
+    "Its sound is in {sound}, a format this computer can't play. It plays on a TV.": "O som está em {sound}, um formato que este computador não reproduz. Funciona em uma TV.",
+    "Its picture is in {picture}, a format this computer can't decode. It plays on a TV.": "A imagem está em {picture}, um formato que este computador não consegue decodificar. Funciona em uma TV.",
+    "Its format can't be played on this computer. It plays on a TV.": "O formato não pode ser reproduzido neste computador. Funciona em uma TV.",
+    "Tap your rating again to take it off.": "Toque na sua avaliação de novo para removê-la.",
+    "New Profile": "Novo perfil",
+    "A profile of its own: its Continue Watching, My List, likes and favorites.": "Um perfil só dele: o seu Continuar assistindo, Minha lista, avaliações e favoritos.",
+    "Profile Name": "Nome do perfil",
+    "Create Profile": "Criar perfil",
+    /* 2.1.3 small TVs */
+    "For a TV or a stick with little memory, or one that lags: Home with 2 catalogs, smaller covers, the playlist refreshed only when nothing plays, the TV guide and the animations off. Automatic: on for a TV with 2.5 GB of memory or less (a phone or a tablet: 1.5 GB), or a TV found slow; off otherwise.": "Para uma TV ou um stick com pouca memória, ou que fica lento: o Início com 2 catálogos, capas menores, a lista atualizada só quando nada é reproduzido, o guia de TV e as animações desativados. Automático: ativado numa TV com 2,5 GB de memória ou menos (um telefone ou um tablet: 1,5 GB), ou numa TV que se mostrou lenta; desativado nos outros casos.",
+    "When a title has versions in several formats, the one you choose comes first. This screen decodes: {list}.": "Quando um título tem versões em vários formatos, a que você escolher vem primeiro. Esta tela reproduz: {list}.",
+    "Favorites and Recent": "Favoritos e recentes",
+    /* 2.1.3 profiles */
+    "For this profile.": "Para este perfil.",
+    "{name}: its server doesn't answer, a backup server is tried": "{name}: o servidor não responde, um servidor reserva está sendo testado",
+    "Backup Servers": "Servidores reserva",
+    "Other addresses your provider gives for the same account. When the server doesn't answer, APL TV tries them one after the other.": "Outros endereços que seu provedor dá para a mesma conta. Quando o servidor não responde, o APL TV tenta um após o outro.",
+    "Backup Server {n}": "Servidor reserva {n}",
+    "Main Server": "Servidor principal",
+    "In use": "Em uso",
+    "Use It Now": "Usar agora",
+    "{name} now uses {server}": "{name} agora usa {server}",
+    "Add a Backup Server": "Adicionar um servidor reserva",
+    "Its address, like http://example.com:8080. The same username and password are used.": "O endereço, como http://example.com:8080. O mesmo usuário e a mesma senha são usados.",
+    "The playlist's other address (M3U).": "O outro endereço da playlist (M3U).",
+    "This address is already there": "Este endereço já está na lista",
+    /* 2.2 search */
+    "Search Suggestions": "Sugestões de pesquisa",
+    "In Search, after each letter the cursor moves to the letter most titles continue with (any language). Off: it stays on the letter you typed.": "Na pesquisa, depois de cada letra o cursor passa para a letra com que mais títulos continuam (em qualquer idioma). Desativado: fica na letra escrita."
 };

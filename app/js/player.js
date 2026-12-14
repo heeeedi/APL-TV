@@ -131,6 +131,31 @@
         if ((opts.live || /\.ts(\?|$)/i.test(url)) && !kind && M && M.isSupported() && !/\.(mp4|mkv|webm|m4v|avi|mov)(\?|$)/i.test(url)) return "ts";
         return "file";
     }
+    /* (2.1.3, #97) The codecs hls.js found no decoder for ("one or more CODECS in variant not supported: [...]"), kept
+       in the error ("CODECS: hvc1.2.4.L153.B0, ec-3"); codecInfo says which ones this computer lacks, by their names:
+       Chromium has no Dolby Digital nor DTS at all, and HEVC only with a graphics card that decodes it. */
+    var VIDEO_CODEC = /^(hvc1|hev1|dvh1|dvhe|avc1|avc3|av01|vp09|vp8|vp9)\b/i;
+    var CODEC_NAMES = [[/^ec-?3/i, "Dolby Digital Plus"], [/^ac-?3/i, "Dolby Digital"], [/^ac-4/i, "Dolby AC-4"], [/^dts/i, "DTS"],
+        [/^(dvh1|dvhe)/i, "Dolby Vision"], [/^(hvc1|hev1)/i, "HEVC"], [/^av01/i, "AV1"], [/^vp0?9/i, "VP9"], [/^(avc1|avc3)/i, "H.264"]];
+    function codecName(c) { for (var i = 0; i < CODEC_NAMES.length; i++) if (CODEC_NAMES[i][0].test(c)) return CODEC_NAMES[i][1]; return c; }
+    function codecsSaid(reason) {
+        var list = [], i = String(reason || "").indexOf("supported:");
+        (i >= 0 ? String(reason).slice(i).match(/"[^"]*"/g) || [] : []).forEach(function (q) {
+            q.slice(1, -1).split(",").forEach(function (c) { c = c.trim(); if (c && list.indexOf(c) < 0) list.push(c); });
+        });
+        return "CODECS" + (list.length ? ": " + list.join(", ") : "");
+    }
+    function codecInfo(e) {
+        var m = /^CODECS(?:: (.*))?$/.exec(String(e || "")), MS = global.MediaSource, pic = [], snd = [];
+        if (!m) return null;
+        (m[1] || "").split(", ").forEach(function (c) {
+            if (!c) return;
+            var video = VIDEO_CODEC.test(c), ok = false, to = video ? pic : snd, n = codecName(c);
+            try { ok = !!(MS && MS.isTypeSupported((video ? "video" : "audio") + '/mp4; codecs="' + c + '"')); } catch (x) {}
+            if (!ok && to.indexOf(n) < 0) to.push(n);
+        });
+        return { picture: pic.join(", "), sound: snd.join(", ") };
+    }
     /* A source on a <video>: hls.js, mpegts.js or the file itself on a computer; LG's own options for an adaptive stream.
        Returns what detach() frees. Also used by the multiview's silent tiles (js/multiview.js). */
     function attach(v, url, opts, onErr) {
@@ -143,7 +168,14 @@
             if (way === "hls") {
                 var h = new H(opts.small ? { maxBufferLength: 10, startLevel: -1, capLevelToPlayerSize: true, enableWorker: true, subtitleDisplay: false }
                                          : { maxBufferLength: 30, startLevel: -1, capLevelToPlayerSize: false, enableWorker: true });
-                h.on(H.Events.ERROR, function (ev, d) { if (d && d.fatal) { TV.log("hls.js: " + d.type + " " + d.details); onErr("HLS " + d.details); } });
+                h.on(H.Events.ERROR, function (ev, d) {
+                    if (!d || !d.fatal) return;
+                    TV.log("hls.js: " + d.type + " " + d.details + (d.reason ? " (" + d.reason + ")" : ""));
+                    // (2.1.3, #97) no version of the stream in a format the computer decodes (a 4K channel in HEVC with
+                    // Dolby Digital Plus): said as such, not as a channel that is not available (js/live.js, js/osd.js)
+                    if (d.details === "manifestIncompatibleCodecsError") { onErr(codecsSaid(d.reason)); return; }
+                    onErr("HLS " + d.details);
+                });
                 h.loadSource(url); h.attachMedia(v);
                 return { way: way, hls: h };
             }
@@ -173,7 +205,9 @@
     }
     function setSource(v, url, opts) {
         deskStop();
-        var d = desk = attach(v, url, opts, function (msg) { if (!deskRescue(msg, undefined, d)) emit("onError", msg); });
+        // (2.1.3, #97) a format this computer can't decode is given up at once: trying it again after the start timeout
+        // only played the same refusal again, 25 s later, behind the message
+        var d = desk = attach(v, url, opts, function (msg) { if (/^CODECS/.test(msg)) fail(msg); else if (!deskRescue(msg, undefined, d)) emit("onError", msg); });
     }
     /* What a link is, from its answer (cut off as soon as it is known): the address it ends at after its redirects and
        its type, else its first bytes. cb(way, status): "hls", "ts", "file", or "" when it does not say. */
@@ -1189,7 +1223,7 @@
     TV.player = {
         play: play, stop: stop, state: state, pause: pause, resume: resume, toggle: toggle, position: position, duration: duration, seekTo: seekTo,
         tracks: tracks, currentTrack: currentTrack, selectTrack: selectTrack, subtitlesOff: subtitlesOff, subtitleDelay: subtitleDelay, setRect: setRect, setPicture: setPicture, canZoom: canZoom,
-        current: function () { return cur; }, isBuffering: function () { return buffering; }, FULL: FULL, native: useAv,
+        current: function () { return cur; }, isBuffering: function () { return buffering; }, codecInfo: codecInfo, FULL: FULL, native: useAv,
         backAt: function () { return backAt; },
         canSpeed: canSpeed, setSpeed: setSpeed, speed: function () { return speed; },
         snapshot: snapshot, onSnap: gotSnap,

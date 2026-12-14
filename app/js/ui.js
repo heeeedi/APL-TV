@@ -653,15 +653,19 @@
         var fb = node.querySelector(".card__fallback");
         if (fb) fb.style.display = "none";
     }
-    function artLoader(node, url, size, onFail) {
+    /* keep(): asked when the picture has come, false when another one was shown first (it is then left out) */
+    var tmdbPics = { ok: 0, bad: 0 };
+    function artLoader(node, url, size, onFail, keep) {
         url = TV.sized(url, size || "w342");
         return function () {
             if (!url) { if (onFail) onFail(); return; }
-            var im = new Image();
-            im.onerror = function () { if (onFail) onFail(); };
+            var im = new Image(), tm = url.indexOf("image.tmdb.org") >= 0;
+            im.onerror = function () { if (tm) tmdbPics.bad++; if (onFail) onFail(); };
             im.onload = function () {
                 // a provider's "no picture" image (a few pixels, or a tiny logo) counts as no cover
                 if (im.naturalWidth < 60 || im.naturalHeight < 60) { if (onFail) onFail(); return; }
+                if (tm) tmdbPics.ok++;
+                if (keep && !keep()) return;
                 if (TV.DEV) {
                     var st = TV._artStats = TV._artStats || { n: 0, w: 0, big: 0, tmdb: 0, max: 0 };
                     st.n++; st.w += im.naturalWidth; if (im.naturalWidth > 400) st.big++; if (url.indexOf("image.tmdb.org") >= 0) st.tmdb++; if (im.naturalWidth > st.max) st.max = im.naturalWidth;
@@ -672,6 +676,26 @@
             };
             im.src = url;
         };
+    }
+    /* (2.1.3, #111) A cover's TMDB poster: the title's own, then its others (TV.meta.posters: your language, English,
+       without words), until one loads. Those others are not asked when no TMDB picture has loaded on this screen and
+       several did not (a network that blocks TMDB's pictures: asking more would change nothing) */
+    function tmdbPoster(node, item, m, keep) {
+        var tried = {};
+        function more() {
+            if (!m.tmdbId || !keep(true) || (!tmdbPics.ok && tmdbPics.bad >= 6)) return;
+            TV.meta.posters(item, m).then(function (list) {
+                var i = 0;
+                (function next() {
+                    while (i < list.length && tried[list[i]]) i++;
+                    if (i >= list.length || !keep(true)) return;
+                    tried[list[i]] = 1;
+                    artLoader(node, list[i++], null, next, keep)();
+                })();
+            });
+        }
+        if (m.poster) { tried[m.poster] = 1; artLoader(node, m.poster, null, more, keep)(); }
+        else more();
     }
     TV.card = {
         poster: function (item) {
@@ -692,16 +716,25 @@
             else if (r && r.dur && item.kind === "movie") { var b = el("div", "card__bar"); b.innerHTML = "<i style='width:" + Math.round(100 * r.pos / r.dur) + "%'></i>"; art.appendChild(b); }
             var tags = TV.card.tags(item);
             if (tags) art.insertBefore(tags, rate);      // before the IMDb mark, which steps down for "New Episode" (css/tv2.css)
+            // (2.2, #104) Playlist Information First: the playlist's rating with its own mark, never TMDB's as IMDb
+            var ownRate = item.rating > 0 && TV.data.ownInfo && TV.data.ownInfo(item);
+            if (ownRate) rate.innerHTML = "<span class='imdb'><b>★</b><span>" + TV.meta.fmt(item.rating) + "</span></span>";
             c._art = function () {
-                // The provider's cover first; if it is missing or broken, TMDB's
-                var found = null, failed = !item.poster, swapped = false;
-                function fromTmdb() { if (failed && found && found.poster && !swapped) { swapped = true; artLoader(art, found.poster)(); } }
-                if (item.poster) artLoader(art, item.poster, null, function () { failed = true; fromTmdb(); })();
+                /* The provider's cover first; if it is missing, broken or still not there after 10 s (a server that does
+                   not answer), TMDB's, then TMDB's others (#111: covers stayed empty with their title, TMDB's poster
+                   missing or not loading). The first picture that comes stays. */
+                var found = null, failed = !item.poster, swapped = false, shown = false;
+                function keep(peek) { if (shown) return false; if (!peek) shown = true; return true; }
+                function fromTmdb() { if (failed && found && !swapped && !shown) { swapped = true; tmdbPoster(art, item, found, keep); } }
+                if (item.poster) {
+                    artLoader(art, item.poster, null, function () { failed = true; fromTmdb(); }, keep)();
+                    setTimeout(function () { if (!shown && !failed && c.parentNode) { failed = true; fromTmdb(); } }, 10000);
+                }
                 if (TV.meta.enabled()) TV.meta.want(item, function (m) {
                     if (!m) return;
                     found = m; fromTmdb();
-                    if (m.imdb || (!item.year && m.year)) TV.later(function () {
-                        if (m.imdb) rate.innerHTML = TV.meta.imdbBadge(m.imdb);
+                    if ((m.imdb && !ownRate) || (!item.year && m.year)) TV.later(function () {
+                        if (m.imdb && !ownRate) rate.innerHTML = TV.meta.imdbBadge(m.imdb);
                         if (!item.year && m.year && sub.className.indexOf("is-cal") < 0) sub.textContent = m.year;
                     });
                 });
@@ -722,8 +755,11 @@
                 var url = opts.image || item.backdrop, failed = !url, found = null, swapped = false;
                 function next() {
                     if (!failed || swapped) return;
-                    if (found && found.backdrop) { swapped = true; artLoader(art, found.backdrop, "w780")(); }
-                    else if (found !== null || !(TV.meta.enabled() && (item.kind === "movie" || item.kind === "series"))) { if (item.poster) { swapped = true; artLoader(art, item.poster)(); } }
+                    if (found === null && TV.meta.enabled() && (item.kind === "movie" || item.kind === "series")) return;     // TMDB not answered yet
+                    // TMDB's backdrop, else the cover; (2.1.3, #111) the next one when a picture does not load, TMDB's poster last
+                    var list = [found && found.backdrop ? [found.backdrop, "w780"] : null, item.poster ? [item.poster] : null, found && found.poster ? [found.poster] : null].filter(Boolean);
+                    swapped = true;
+                    (function go(i) { if (i < list.length) artLoader(art, list[i][0], list[i][1], function () { go(i + 1); })(); })(0);
                 }
                 function plain() {
                     if (url) artLoader(art, url, "w780", function () { failed = true; next(); })();
@@ -805,38 +841,47 @@
             c._art = function () {
                 c._shown = true;
                 loadShot();
-                if (ch.logo) {
-                    var u = ch.logo, im = new Image();
-                    im.onload = function () { logo.style.backgroundImage = TV.cssUrl(realLogo(u)); };
-                    im.onerror = function () { tryAlts(u, function (a) { if (a) logo.style.backgroundImage = TV.cssUrl(a); else { logo.className = "card__logo" + txt; logo.textContent = ch.name; } }); };
-                    im.src = realLogo(u);
-                }
+                cardLogo(logo, ch, txt);
             };
-            // (2.0) the last picture seen on this channel (Recently Watched Channels, Android): read again each time Home comes
-            // back; else a picture of what is on now (the guide's, or TMDB's for a movie or a series), on every TV
+            /* A picture of what is on now (the guide's, or TMDB's for a movie or a series: js/epg.js artOf), on every TV.
+               (2.2, #105) Before it, and when there is none, the last picture seen on this channel (Recently Watched
+               Channels, Android; read again each time Home comes back): it showed even over the programme's own picture
+               before, an ad break or a transition sometimes */
             function loadShot() {
-                if (!(opts && opts.shot && TV.shots)) { loadProg(); return; }
+                loadProg();
+                if (!(opts && opts.shot && TV.shots)) return;
                 TV.shots.get(ch.id).then(function (img) {
-                    if (!img) { loadProg(); return; }
-                    if (img === art._shot) return;
+                    if (!img || img === art._shot) return;
                     art._shot = img;
-                    TV.later(function () { art.style.backgroundImage = "url(\"" + img + "\")"; art.classList.add("has-shot"); });
+                    if (!art._progUrl) TV.later(function () { if (!art._progUrl) { art.style.backgroundImage = "url(\"" + img + "\")"; art.classList.add("has-shot"); } });
+                });
+            }
+            // the programme's picture gone or broken: the channel's last picture, or its logo
+            function fallBack() {
+                art._progUrl = "";
+                TV.later(function () {
+                    if (art._progUrl) return;
+                    if (art._shot) { art.style.backgroundImage = "url(\"" + art._shot + "\")"; art.classList.add("has-shot"); }
+                    else { art.style.backgroundImage = ""; art.classList.remove("has-shot"); }
                 });
             }
             function loadProg() {
-                if (art._shot || !TV.epg.artOf) return;
-                var n = TV.epg.now(ch), p = n && n.cur, key = p ? p[0] + "|" + p[2] : "";
+                if (!TV.epg.artOf) return;
+                // the picture's address is in the key: a guide refreshed with a corrected one is tried at once
+                var n = TV.epg.now(ch), p = n && n.cur, key = p ? p[0] + "|" + p[2] + "|" + (p[5] || "") : "";
                 if (key === art._prog) return;
                 art._prog = key;
+                if (!p) { if (art._progUrl) fallBack(); return; }
                 TV.epg.artOf(ch, p).then(function (url) {
-                    if (art._shot || art._prog !== key) return;
-                    if (!url) { if (art._progUrl) { art._progUrl = ""; TV.later(function () { art.style.backgroundImage = ""; art.classList.remove("has-shot"); }); } return; }
+                    if (art._prog !== key) return;
+                    if (!url) { if (art._progUrl) fallBack(); return; }
                     var im = new Image();
                     im.onload = function () {
-                        if (art._shot || art._prog !== key) return;
+                        if (art._prog !== key) return;
                         art._progUrl = url;
-                        TV.later(function () { art.style.backgroundImage = TV.cssUrl(url); art.classList.add("has-shot"); });
+                        TV.later(function () { if (art._progUrl === url) { art.style.backgroundImage = TV.cssUrl(url); art.classList.add("has-shot"); } });
                     };
+                    im.onerror = function () { if (art._prog === key) fallBack(); };
                     im.src = url;
                 });
             }
@@ -852,20 +897,69 @@
             return c;
         }
     };
-    var logoOk = {}, logoBad = {}, logoWait = {}, logoSaid = 0, logoAlt = {};
+    var logoOk = {}, logoBad = {}, logoWait = {}, logoSaid = 0, logoAlt = {}, pxHosts = {}, pxSaid = false;
     /* (2.1, #84) A Stalker portal's logo that is not in its 320 folder: its 240, 160 and 120 ones (js/stalker.js) before
        the channel's name. The one that worked is kept for the next cards */
     function realLogo(u) { return logoAlt[u] || u; }
-    function tryAlts(u, done) {
-        var alts = TV.stalker && TV.stalker.logoAlternatives ? TV.stalker.logoAlternatives(u) : [];
+    /* (2.1.3, #66) A logo on a plain http server, which some screens refuse (a Samsung on Tizen 10 showed none of a
+       provider's 53,000 logos, its movie posters fine): the same picture through the helper on the TV (its relay /px,
+       at the TV's own address, which the screen lets in). Once a server's logo came that way, that server's next ones go
+       that way first. Samsung and LG, the helper being there. */
+    function hostOf(u) { var m = /^https?:\/\/([^\/?#]+)/i.exec(u); return m ? m[1].toLowerCase() : ""; }
+    function viaHelper(u) {
+        if (!(TV.TIZEN || TV.WEBOS) || !/^http:\/\//i.test(u) || !TV.helper || !TV.helper.base || (TV.helper.down && TV.helper.down())) return "";
+        return TV.helper.base() + "/px?u=" + encodeURIComponent(u);
+    }
+    /* A logo's address loaded once a session: done(the address that shows it, or null). Its other sizes (a Stalker
+       portal), then through the helper (http), before it counts as not shown; the cards waiting for the same address
+       wait together (never one load per card) */
+    function loadLogo(u, done, decode) {
+        if (logoBad[u]) { done(null); return; }
+        if (logoOk[u]) { done(realLogo(u)); return; }
+        if (logoWait[u]) { logoWait[u].push(done); return; }
+        var waiting = logoWait[u] = [done], host = hostOf(u);
+        var direct = [u].concat(TV.stalker && TV.stalker.logoAlternatives ? TV.stalker.logoAlternatives(u) : []);
+        var relayed = direct.map(viaHelper).filter(Boolean), list = pxHosts[host] ? relayed.concat(direct) : direct.concat(relayed);
+        function finish(a) {
+            delete logoWait[u];
+            if (a) { logoOk[u] = 1; if (a !== u) logoAlt[u] = a; } else badLogo(u);
+            waiting.forEach(function (f) { try { f(a); } catch (e) {} });
+        }
         (function next(i) {
-            if (i >= alts.length) { badLogo(u); done(null); return; }
-            var im = new Image();
-            im.onload = function () { logoAlt[u] = alts[i]; logoOk[u] = 1; done(alts[i]); };
+            if (i >= list.length) { finish(null); return; }
+            var im = new Image(), a = list[i];
+            im.onload = function () {
+                if (relayed.indexOf(a) >= 0 && !pxHosts[host]) {
+                    pxHosts[host] = 1;
+                    if (!pxSaid) { pxSaid = true; TV.log("logos: a server's plain http logos shown through the helper"); }
+                }
+                if (decode && im.decode) im.decode().then(function () { finish(a); }, function () { finish(a); });
+                else finish(a);
+            };
             im.onerror = function () { next(i + 1); };
-            im.src = alts[i];
+            im.src = a;
         })(0);
     }
+    /* (2.1.3, #66 #84) A channel's logo: its own; else (none, or the screen can't show it) the same channel's in the
+       public guides, found by its name (js/epg.js guideLogo: asked once, kept); else nothing, and its name is shown.
+       show(address or null), at once when known */
+    function chanLogo(ch, show) {
+        var u = ch.logo;
+        if (u) loadLogo(u, function (a) { if (a) show(a); else fromGuide(); }); else fromGuide();
+        function fromGuide() {
+            if (!TV.epg || !TV.epg.guideLogo) { show(null); return; }
+            TV.epg.guideLogo(ch, function (g) { if (!g || g === u) show(null); else loadLogo(g, show); });
+        }
+    }
+    TV.chanLogo = chanLogo;
+    // a channel card's logo box: the logo, else the name in letters (txt: its class then)
+    function cardLogo(box, ch, txt) {
+        chanLogo(ch, function (a) {
+            if (a) { box.className = "card__logo"; box.textContent = ""; box.style.backgroundImage = TV.cssUrl(a); }
+            else { box.className = "card__logo" + txt; box.textContent = ch.name; box.style.backgroundImage = ""; }
+        });
+    }
+    TV.cardLogo = cardLogo;
     /* The first logos the screen could not show, in the log (#66: a TV that showed no logo at all) */
     function badLogo(u) {
         logoBad[u] = 1;
@@ -890,25 +984,18 @@
     if (TV.turned) TV.turned(function () { [].forEach.call(document.querySelectorAll(".hero__meta, .detail__meta"), function (b) { TV.trimDots(b); }); });
     TV.prefetchLogo = function (u) {
         if (!u || logoOk[u] || logoBad[u] || logoWait[u]) return;
-        logoWait[u] = 1;
-        var im = new Image();
-        im.onload = function () {
-            if (im.decode) im.decode().then(function () { logoOk[u] = 1; delete logoWait[u]; }, function () { logoOk[u] = 1; delete logoWait[u]; });
-            else { logoOk[u] = 1; delete logoWait[u]; }
-        };
-        im.onerror = function () { tryAlts(u, function () { delete logoWait[u]; }); };
-        im.src = u;
+        loadLogo(u, function () {}, true);
     };
     TV.logoBox = function (node, ch) {
         node.textContent = "";
         node.style.backgroundImage = "";
-        var u = ch.logo;
-        if (!u || logoBad[u]) { node.textContent = ch.name; return; }
-        if (logoOk[u]) { node.style.backgroundImage = TV.cssUrl(realLogo(u)); return; }
-        var im = new Image();
-        im.onload = function () { logoOk[u] = 1; node.style.backgroundImage = TV.cssUrl(u); };
-        im.onerror = function () { tryAlts(u, function (a) { if (a) node.style.backgroundImage = TV.cssUrl(a); else node.textContent = ch.name; }); };
-        im.src = u;
+        var u = ch.logo, mine = node._logoOf = {};
+        if (u && logoOk[u]) { node.style.backgroundImage = TV.cssUrl(realLogo(u)); return; }
+        if (!u || logoBad[u]) node.textContent = ch.name;         // the name meanwhile (the guide's logo may follow)
+        chanLogo(ch, function (a) {
+            if (node._logoOf !== mine) return;                    // the box shows another channel by now
+            if (a) { node.textContent = ""; node.style.backgroundImage = TV.cssUrl(a); } else node.textContent = ch.name;
+        });
     };
 
     /* ---------- menu (OK held) ---------- */
@@ -1138,9 +1225,17 @@
         }
         box.appendChild(row);
         var manage = grownUp ? el("div", "who__manage", esc(editing ? T("Done") : T("Manage Profiles"))) : null;
-        if (manage) { box.appendChild(manage); btns.push(manage); if (o._focus === "manage") at = btns.length - 1; }
+        /* (2.1.3) opened from your picture at the top of a phone's page: the profiles, + and a gear for the Settings
+           (12/12: the picture opened the Settings straight away, and changing profile was two pages away) */
+        var gear = o.settings && !editing ? el("div", "who__manage who__gear", TV.icon("gear", 30) + "<span>" + esc(T("Settings")) + "</span>") : null;
+        var acts = manage || gear ? el("div", "who__acts") : null;
+        if (manage) { acts.appendChild(manage); btns.push(manage); if (o._focus === "manage") at = btns.length - 1; }
+        if (gear) { acts.appendChild(gear); btns.push(gear); }
+        if (acts) box.appendChild(acts);
+        // (2.1.3) a phone: a close button where your picture was (a tap there opened it)
+        if (o.canCancel && TV.PHONE) box.appendChild(el("div", "who__close", TV.icon("close", 34)));
         root.appendChild(box);
-        var nRow = btns.length - (manage ? 1 : 0);
+        var nRow = btns.length - (manage ? 1 : 0) - (gear ? 1 : 0);
         // is-focused too: a finger or the mouse finds the profiles (js/touch.js)
         function paint() { btns.forEach(function (b, i) { b.classList.toggle("is-on", i === at); b.classList.toggle("is-focused", i === at); }); }
         function close() { root.classList.remove("is-open"); TV.popNav(scr); }
@@ -1157,7 +1252,12 @@
             close();
             // (2.0) a fourth profile and more: Supporter
             if (!TV.profiles.canAdd()) { TV.becomeSupporter(T("A fourth profile"), function () { again("add"); }); return; }
-            TV.prompt({ title: T("Add a Profile"), placeholder: T("Name"), onCancel: function () { again("add"); }, onDone: function (v) {
+            var color = TV.profiles.COLORS[TV.profiles.list().length % TV.profiles.COLORS.length], pic = null;
+            if (TV.REAL_TYPE) { pic = el("div", "who__new"); pic.innerHTML = TV.profileBadge({ name: "+", color: color }, 150); }
+            TV.prompt({ title: T("New Profile"), top: pic, message: T("A profile of its own: its Continue Watching, My List, likes and favorites."),
+                label: T("Profile Name"), placeholder: T("Name"), okLabel: T("Create Profile"),
+                onInput: function (v) { if (pic) pic.innerHTML = TV.profileBadge({ name: v.trim() || "+", color: color }, 150); },
+                onCancel: function () { again("add"); }, onDone: function (v) {
                 v = String(v).trim().slice(0, 30);
                 // back from Become a Supporter (an age with a lock): the ages again, the name typed is kept
                 (function ages() {
@@ -1201,10 +1301,10 @@
             key: function (code) {
                 var K = TV.KEY;
                 if (code === K.LEFT || code === K.RIGHT) {
-                    if (at >= nRow) { TV.sound.edge(); return; }
+                    if (at >= nRow) { var m = at + (code === K.LEFT ? -1 : 1); if (m < nRow || m >= btns.length) { TV.sound.edge(); return; } at = m; TV.sound.tick(); paint(); return; }
                     var n = at + (code === K.LEFT ? -1 : 1); if (n < 0 || n >= nRow) { TV.sound.edge(); return; } at = n; TV.sound.tick(); paint(); return;
                 }
-                if (code === K.DOWN && manage && at < nRow) { at = btns.length - 1; TV.sound.tick(); paint(); return; }
+                if (code === K.DOWN && acts && at < nRow) { at = nRow; TV.sound.tick(); paint(); return; }
                 if (code === K.UP && at >= nRow) { at = 0; list.forEach(function (p, i) { if (p.id === curId) at = i; }); TV.sound.tick(); paint(); return; }
                 if (TV.isBack(code)) {
                     if (editing) { close(); again(curId, false); return; }
@@ -1212,7 +1312,8 @@
                 }
             },
             ok: function () {
-                if (manage && at === btns.length - 1) { if (editing) { close(); again("manage", false); } else grown(function () { close(); again("manage", true); }, "manage"); return; }
+                if (gear && btns[at] === gear) { close(); if (o.onSettings) o.onSettings(); return; }
+                if (manage && btns[at] === manage) { if (editing) { close(); again("manage", false); } else grown(function () { close(); again("manage", true); }, "manage"); return; }
                 if (at >= list.length) { grown(addProfile, "add"); return; }
                 var p = list[at];
                 if (editing) { editProfile(p); return; }
@@ -1244,7 +1345,7 @@
             if (c[0] === o.value) at = i;
         });
         box.appendChild(row);
-        if (o.value) box.appendChild(el("div", "rate__hint", esc(T("OK on your rating again takes it off."))));
+        if (o.value) box.appendChild(el("div", "rate__hint", esc(TV.PHONE ? T("Tap your rating again to take it off.") : T("OK on your rating again takes it off."))));
         root.appendChild(box);
         function paint() { scr.index = at; btns.forEach(function (b, i) { b.classList.toggle("is-on", i === at); }); }
         var scr = {
@@ -1502,6 +1603,8 @@
         }
         function onKey(e) {
             var c = e.keyCode;
+            // OK still held from the press that opened this keyboard: its repeats are not a "Done"
+            if (c === 13 && e.repeat) { e.preventDefault(); return; }
             if (c === 13 || c === TV.KEY.DONE) { e.preventDefault(); e.stopPropagation(); if (TV.swallowEnter) TV.swallowEnter(); finish(true); }
             else if (c === TV.KEY.CANCEL || c === TV.KEY.RETURN || c === 27) { e.preventDefault(); e.stopPropagation(); if (TV.swallowEnter) TV.swallowEnter(); finish(c === TV.KEY.RETURN ? true : false); }
         }
@@ -1527,14 +1630,20 @@
         var root = TV.$("alert");
         root.innerHTML = "";
         var box = el("div", "alert__box");
+        /* (2.1.3) a phone: what is being made, above its title (a new profile's picture, its initial as you type) */
+        if (TV.REAL_TYPE && o.top) box.appendChild(o.top);
         box.appendChild(el("h2", "alert__title", esc(o.title || "")));
         /* (2.1) a phone: a real field in the box, the phone's keyboard up at once, Cancel and OK under it */
         if (TV.REAL_TYPE) {
             var closed = false, nav = null;
+            // (2.1.3) what it is for, and the field's name over it (12/12: a new profile was one field "Name", nothing said it was one)
+            if (o.message) box.appendChild(el("p", "alert__msg alert__msg--top", esc(o.message)));
+            if (o.label) box.appendChild(el("div", "alert__label", esc(o.label)));
             var tf = TV.textField({ value: o.value || "", placeholder: o.placeholder || "", kind: o.url ? "url" : "text", cls: "tf--box",
+                onInput: function (v) { if (o.onInput) o.onInput(String(v || "")); },
                 onDone: function () { finish(true); } });
             box.appendChild(tf.el);
-            var bs = el("div", "alert__buttons"), bc = el("div", "alert__btn", esc(T("Cancel"))), bo = el("div", "alert__btn", esc(T("OK")));
+            var bs = el("div", "alert__buttons"), bc = el("div", "alert__btn", esc(T("Cancel"))), bo = el("div", "alert__btn" + (o.okLabel ? " alert__btn--primary" : ""), esc(o.okLabel || T("OK")));
             bs.appendChild(bc); bs.appendChild(bo); box.appendChild(bs);
             root.appendChild(box);
             root.classList.add("is-open", "has-field");

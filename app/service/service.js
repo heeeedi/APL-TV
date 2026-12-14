@@ -16,6 +16,56 @@
    ============================================================ */
 "use strict";
 
+/* (2.1.3) Samsung TVs of 2018 to 2020 (Tizen 4.0 to 5.5) run this service on Node 4. There, before Node 4.5,
+   Buffer.from is Uint8Array's own ("TypeError: this is not a typed array") and Buffer.alloc does not exist: since 2.0
+   the service stopped while it loaded on Tizen 5.5 (crash reports), at the torrent engine's first line. Both are given
+   here through new Buffer(), only where the real ones are missing or broken: a newer Node keeps its own. Done before
+   anything else, so an updated copy loaded below (svcCopy) has them too (and the stream's destroy(), the URL class). */
+(function () {
+    var B = Buffer, ok = false;
+    try { var t = B.from("ab", "hex"); ok = B.isBuffer(t) && t.length === 1 && t[0] === 0xab && B.isBuffer(B.from([1, 2])); } catch (e) {}
+    function own(name, fn) { Object.defineProperty(B, name, { value: fn, writable: true, configurable: true }); }
+    if (!ok) own("from", function (v, enc, len) {
+        if (typeof v === "number") throw new TypeError("\"value\" argument must not be a number");
+        if (v instanceof ArrayBuffer) { var at = enc || 0; return new B(new Uint8Array(v, at, len === undefined ? v.byteLength - at : len)); }
+        return enc === undefined ? new B(v) : new B(v, enc);
+    });
+    var allocOk = false;
+    try { allocOk = typeof B.alloc === "function" && B.isBuffer(B.alloc(1)); } catch (e) {}
+    if (!allocOk) {
+        own("alloc", function (size, fill) { var b = new B(size); b.fill(fill === undefined ? 0 : fill); return b; });
+        own("allocUnsafe", function (size) { return new B(size); });
+    }
+    /* Node 4 to 7: a stream made here (a PassThrough, a gunzip) has no destroy(), and the call threw where a provider's
+       answer broke off (an error nothing caught: the service stopped). Here it says it is closed, and passes the error
+       on to whoever listens for one. */
+    var R = require("stream").Readable.prototype;
+    if (typeof R.destroy !== "function") R.destroy = function (err) {
+        if (this._aplGone) return this;
+        this._aplGone = true;
+        var self = this;
+        process.nextTick(function () {
+            if (err && self.listeners("error").length) self.emit("error", err);
+            self.emit("close");
+        });
+        return this;
+    };
+    /* No URL class before Node 7 (url.URL; the global one came with Node 10): on Node 4 a redirect to a relative address,
+       an HLS list's relative parts, failed with "URL is not a constructor". The same few fields from the old url
+       module, as the global URL, so an updated copy (var URL = global.URL || ...) has it too. */
+    var url = require("url");
+    if (typeof global.URL !== "function" && typeof url.URL !== "function") {
+        var LegacyURL = function (u, base) {
+            var s = base === undefined ? String(u) : url.resolve(String(base), String(u)), p = url.parse(s);
+            if (!p.protocol || (!p.host && /^(https?|ftp|wss?):$/i.test(p.protocol))) throw new TypeError("Invalid URL: " + s);
+            this.href = p.href; this.protocol = p.protocol; this.host = p.host || ""; this.hostname = p.hostname || ""; this.port = p.port || "";
+            this.pathname = p.pathname || ""; this.search = p.search || ""; this.hash = p.hash || ""; this.origin = p.protocol + "//" + this.host;
+        };
+        LegacyURL.prototype.toString = function () { return this.href; };
+        global.URL = LegacyURL;
+    }
+})();
+
 /* (2.0) This service updates itself on Samsung, without installing APL TV again: a newer copy, signed with APL TV's
    update key and checked byte for byte (svcUpdate below), waits in the app's data folder and runs instead of the
    installed one. A copy that does not start (twice in a row) is set aside, and the installed one runs again. */
@@ -30,7 +80,7 @@ var svcCopy = (function () {
     var fs0 = require("fs"), mf = SVC_DIR + "/meta.json", meta = null;
     try { meta = JSON.parse(fs0.readFileSync(mf, "utf8")); } catch (e) { return null; }
     try {
-        if (!meta.version || meta.bad || vcmp(meta.version, "2.1.2") <= 0) return null;    // the installed version (VERSION below)
+        if (!meta.version || meta.bad || vcmp(meta.version, "2.2.0") <= 0) return null;    // the installed version (VERSION below)
         if ((meta.tries || 0) >= 2) { meta.bad = "did not start twice"; fs0.writeFileSync(mf, JSON.stringify(meta)); return null; }
         meta.tries = (meta.tries || 0) + 1;
         fs0.writeFileSync(mf, JSON.stringify(meta));
@@ -50,7 +100,7 @@ var crypto = require("crypto");
 /* LG TVs of 2020 and before (webOS 5 and older) run Node 8: no http.get(address, options, callback), only
    (options, callback), so the options were taken for the callback and every guide failed with '"listener" argument
    must be a function' (#76); and no global URL. The address is cut into options here, which every Node knows. */
-var URL = global.URL || require("url").URL;
+var URL = global.URL || require("url").URL;       // (2.1.3) Node 4: the one given at the top of this file
 /* (2.0.1) a network without a route for IPv6: every request went to the server's IPv6 address first and failed
    (EHOSTUNREACH, ETIMEDOUT to 2606:...; crash reports #69, #82). After the first such failure, IPv4 only. */
 var ipv4Only = false;
@@ -69,7 +119,7 @@ function reqOpts(target, more) {
     return o;
 }
 
-var PORT = 8765, VERSION = "2.1.2";
+var PORT = 8765, VERSION = "2.2.0";
 var IDLE_MS = 15 * 60 * 1000, SESSION_MS = 20 * 60 * 1000;
 var UA = "APL TV/" + VERSION + " (" + (global.APLTV_PLATFORM || "Tizen") + ")";
 
@@ -88,7 +138,8 @@ function stopLater() {
        without a request, recordings, subtitles and the phone page found "no answer on ports 8765 to 8769") */
     if (/^Desktop/.test(String(global.APLTV_PLATFORM || ""))) return;
     idle = setTimeout(function () {
-        if (BT.busy()) { stopLater(); return; }          // a film from a torrent is being watched (one long request)
+        if (BT && BT.busy()) { stopLater(); return; }    // a film from a torrent is being watched (one long request)
+        if (proxyOpen > 0) { stopLater(); return; }      // (2.1.4) a film from an addon through /bt/proxy/ (#84)
         if (recBusy()) { stopLater(); return; }          // (#80) a recording is on, or one is to come
         try { server.close(); } catch (e) {}
         server = null;                  // on LG the process can stay: the next "start" opens the port again
@@ -338,7 +389,9 @@ function pxServe(req, res, q) {
             up.on("error", function () { try { res.end(); } catch (e) {} });
             return;
         }
-        var out = { "Cache-Control": "no-store" };
+        /* (2.1.3, #66) a picture (a provider's plain http channel logo the screen refused, js/ui.js) kept by the screen a day:
+           drawn again in the guide's rows, it would come through here again each time */
+        var out = { "Cache-Control": up.statusCode === 200 && !req.headers.range && /^image\//i.test(type) ? "private, max-age=86400" : "no-store" };
         ["content-type", "content-length", "content-range", "accept-ranges"].forEach(function (k) { if (up.headers[k]) out[k] = up.headers[k]; });
         res.writeHead(up.statusCode, out);
         up.pipe(res);
@@ -813,6 +866,23 @@ function epLine(inner, title) {
     return [num, sub].filter(Boolean).join(" · ");
 }
 function withEp(inner, title, desc) { var ep = epLine(inner, title); return (ep ? ep + (desc ? "\n" + desc : "") : desc).slice(0, 320); }
+/* (2.2, #105) A programme's picture for the channel cards: an explicit backdrop (<image type="backdrop">, or one said
+   to be landscape) before the <icon>, which is often a poster; and the TMDB id the guide gives (<episode-num
+   system="themoviedb.org">movie/603</episode-num>), after a line break, so the app asks TMDB for that very title */
+function progPic(inner) {
+    var url = "";
+    if (inner.indexOf("<image") >= 0) {
+        var bd = inner.match(/<image\b[^>]*\btype="backdrop"[^>]*>\s*([^<\s]+)\s*<\/image>/) || inner.match(/<image\b[^>]*\borient="L"[^>]*>\s*([^<\s]+)\s*<\/image>/);
+        if (bd) url = bd[1];
+    }
+    if (!url) url = (inner.match(/<icon[^>]*src="([^"]*)"/) || [])[1] || "";
+    url = url ? decodeXml(url).trim() : "";
+    if (inner.indexOf("themoviedb") >= 0) {
+        var tm = inner.match(/<episode-num[^>]*system="themoviedb(?:\.org)?"[^>]*>\s*(movie|tv)\/(\d+)/i);
+        if (tm) return url + "\ntmdb:" + tm[1].toLowerCase() + "/" + tm[2];
+    }
+    return url;
+}
 function decodeXml(s) {
     return String(s || "").replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1").replace(/&(amp|lt|gt|quot|apos|#(\d+)|#x([0-9a-f]+));/gi, function (m, n, d, h) {
         if (d) return String.fromCharCode(parseInt(d, 10));
@@ -1128,8 +1198,7 @@ function loadXmltv(target, cb, fresh) {
                 if (!ch || !st || sp < from || st > to) continue;
                 var title = ownStr(decodeXml((inner.match(/<title[^>]*>([\s\S]*?)<\/title>/) || [])[1]));
                 var desc = withEp(inner, title, decodeXml((inner.match(/<desc[^>]*>([\s\S]*?)<\/desc>/) || [])[1]));
-                var pic = (inner.match(/<icon[^>]*src="([^"]*)"/) || [])[1];                // (2.0) the programme's picture, for the channel cards
-                pic = pic ? decodeXml(pic) : "";
+                var pic = progPic(inner);                // (2.0) the programme's picture, for the channel cards (2.2: its backdrop first, and its TMDB id)
                 var a = tmp[ch] || (tmp[ch = ownStr(ch)] = { s: [], e: [], t: [], o: [], l: [], d: entry.ram ? [] : null });
                 a.s.push(Math.round(st / 1000) - GUIDE_BASE); a.e.push(Math.round(sp / 1000) - GUIDE_BASE); a.t.push(title);
                 if (!desc && !pic) { a.o.push(-1); a.l.push(0); if (a.d) a.d.push(null); }
@@ -1193,8 +1262,8 @@ function matchXmltv(target, names, from, to, cb) {
                 var st = xmltvTime((m[2].match(/start="([^"]*)"/) || [])[1]), sp = xmltvTime((m[2].match(/stop="([^"]*)"/) || [])[1]);
                 if (!st || sp < from || st > to) continue;
                 var pt = decodeXml((m[3].match(/<title[^>]*>([\s\S]*?)<\/title>/) || [])[1]);
-                var pp = (m[3].match(/<icon[^>]*src="([^"]*)"/) || [])[1];
-                var p = [st, sp, pt, withEp(m[3], pt, decodeXml((m[3].match(/<desc[^>]*>([\s\S]*?)<\/desc>/) || [])[1]))].concat(pp ? [decodeXml(pp)] : []);
+                var pp = progPic(m[3]);
+                var p = [st, sp, pt, withEp(m[3], pt, decodeXml((m[3].match(/<desc[^>]*>([\s\S]*?)<\/desc>/) || [])[1]))].concat(pp ? [pp] : []);
                 who.forEach(function (n) { (out[n] = out[n] || []).push(p); });
                 count++;
             }
@@ -2031,7 +2100,7 @@ function editScript() {
    hears back the time, the length and what goes wrong. The same page for Android (written into the .apk). */
 function ytPage() {
     return "<!doctype html><html><head><meta charset=utf-8><meta name=referrer content=strict-origin-when-cross-origin>" +
-        "<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:fixed;left:0;top:0;width:100%;height:100%;border:0}</style></head>" +
+        "<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}#p{position:fixed;left:0;top:0;width:100%;height:100%;border:0;transform-origin:0 0}</style></head>" +
         "<body><div id=p></div><script>(" + ytScript.toString() + ")();</" + "script><script src='https://www.youtube.com/iframe_api'></" + "script></body></html>";
 }
 function ytScript() {
@@ -2052,9 +2121,27 @@ function ytScript() {
             if (waited < 3000 || (s === 3 && waited < 10000)) { setTimeout(check, 1000); return; }
             pl.mute(); muted = true; pl.playVideo(); send({ muted: 1, note: "muted to start (state " + s + ")" });
         }, 1000);
-        if (!ticking) ticking = setInterval(function () { if (pl && pl.getCurrentTime) send({ t: pl.getCurrentTime(), d: pl.getDuration(), state: pl.getPlayerState() }); }, 500);
+        if (!ticking) ticking = setInterval(function () {
+            if (!pl || !pl.getCurrentTime) return;
+            var o = { t: pl.getCurrentTime(), d: pl.getDuration(), state: pl.getPlayerState() }, q = pl.getPlaybackQuality ? pl.getPlaybackQuality() : "";
+            if (q && q !== "unknown" && q !== saidQ) { saidQ = q; o.q = q; }           // the quality playing, said once each time it changes
+            send(o);
+        }, 500);
     }
     function send(o) { o.apltvYt = 1; try { parent.postMessage(JSON.stringify(o), "*"); } catch (e) {} }
+    /* (2.1.4) 1080p or better: YouTube's player picks its quality from its own size, and Home's trailer on a phone
+       (a box of 1000 x 560) or a summary in a small window got 480p or 720p. The player is made at least 1920 x 1080
+       (the same shape as its frame), then drawn smaller to fit: it asks for 1080p, more on a bigger screen. */
+    function big() {
+        var el = document.getElementById("p"), w = window.innerWidth || 1920, h = window.innerHeight || 1080, k = Math.max(1, 1920 / w, 1080 / h);
+        if (!el) return;
+        el.style.width = Math.ceil(w * k) + "px"; el.style.height = Math.ceil(h * k) + "px";
+        el.style.transform = k > 1 ? "scale(" + (1 / k) + ")" : "";
+    }
+    big();
+    window.addEventListener("resize", function () { big(); });
+    function best() { try { pl.setPlaybackQuality("highres"); } catch (x) {} }
+    var saidQ = "";
     // YouTube's automatic subtitles off (they come back with the captions module, loaded once the video plays)
     function noCaptions() {
         try { pl.setOption("captions", "track", {}); } catch (x) {}
@@ -2066,9 +2153,10 @@ function ytScript() {
         send({ note: "YouTube's player loaded" });
         if (!v) { send({ error: "no video" }); return; }
         pl = new YT.Player("p", { width: "100%", height: "100%", videoId: v, host: "https://www.youtube-nocookie.com",
-            playerVars: { autoplay: cue ? 0 : 1, controls: 0, rel: 0, playsinline: 1, iv_load_policy: 3, cc_load_policy: 0, fs: 0, disablekb: 1, modestbranding: 1, origin: location.origin },
+            playerVars: { autoplay: cue ? 0 : 1, controls: 0, rel: 0, playsinline: 1, iv_load_policy: 3, cc_load_policy: 0, fs: 0, disablekb: 1, modestbranding: 1, vq: "hd1080", origin: location.origin },
             events: {
                 onReady: function (e) {
+                    big(); best();          // YouTube's player put in the box's place: made big again
                     noCaptions();
                     if (startMuted) { e.target.mute(); muted = true; }
                     send({ ready: 1, d: e.target.getDuration() });
@@ -2077,7 +2165,7 @@ function ytScript() {
                 },
                 onApiChange: function () { noCaptions(); },
                 onStateChange: function (e) {
-                    if (e.data === 1 && !started) { started = true; noCaptions(); setTimeout(noCaptions, 1500); }
+                    if (e.data === 1 && !started) { started = true; best(); noCaptions(); setTimeout(noCaptions, 1500); }
                     send({ state: e.data });
                 },
                 onError: function (e) { send({ error: e.data }); }
@@ -2124,6 +2212,7 @@ var STREMIO_APP = "IkWsFHtOY9.Stremio", stremioWaiting = null;
 function stremioPing(ip, cb) {
     var done = false, r = http.get({ host: ip, port: 11470, path: "/settings", timeout: 1500 }, function (x) { x.resume(); if (!done) { done = true; cb(x.statusCode === 200); } });
     r.on("error", function () { if (!done) { done = true; cb(false); } });
+    r.setTimeout(1500);              // (2.1.3) the option alone does nothing before Node 6.8 (Tizen 4.0 to 5.5: Node 4)
     r.on("timeout", function () { r.destroy(); });
 }
 function stremioEngine(cb) {
@@ -2150,6 +2239,61 @@ function stremioEngine(cb) {
             }, function (e) { fin({ ok: false, missing: true, error: String(e && e.message || e) }); });
         } catch (e) { fin({ ok: false, error: e.message }); }
     });
+}
+
+/* ---------- (2.1.4) a Stremio addon's link that needs headers (#84) ----------
+   GET /bt/proxy/d=<site>&h=<name:value>…/<path>?<query>, made by js/stremio.js linkOf for a stream whose
+   behaviorHints.proxyHeaders asks for headers the screen's player can't send (a Referer, a User-Agent…), as Stremio's
+   own server does: the request goes on to the site with those headers and the player's byte range, and the answer
+   comes back as it is, a piece at a time. Only for the screen itself (the /bt/ block above). Before, these links
+   answered 404 here: the TV said "Format error" for films that Stremio played (#84, report 3HS27N). */
+var proxyOpen = 0;              // films playing through it: the service doesn't stop under them (stopLater)
+function proxyStream(req, res, path, u) {
+    var m = /^\/bt\/proxy\/([^\/]+)(\/.*)?$/.exec(path), site = "", given = {};
+    if (m) m[1].split("&").forEach(function (kv) {
+        var i = kv.indexOf("="), k = i < 0 ? kv : kv.slice(0, i), v;
+        try { v = decodeURIComponent(i < 0 ? "" : kv.slice(i + 1)); } catch (e) { return; }
+        if (k === "d") site = v.replace(/\/+$/, "");
+        else if (k === "h") { var c = v.indexOf(":"); if (c > 0) given[v.slice(0, c).trim()] = v.slice(c + 1).trim(); }
+    });
+    if (!/^https?:\/\/[^\/?#\s]+$/i.test(site)) { send(res, 400, { error: "bad proxy link" }); return; }
+    var qi = u.indexOf("?"), target = site + (m[2] || "/") + (qi >= 0 ? u.slice(qi) : "");
+    var hdr = {}, hasUa = false;
+    Object.keys(given).forEach(function (k) { if (/^(host|connection|content-length|transfer-encoding)$/i.test(k)) return; hdr[k] = given[k]; if (/^user-agent$/i.test(k)) hasUa = true; });
+    // the player's own name when the addon gives none: what the site would have seen without this service
+    if (!hasUa) hdr["User-Agent"] = req.headers["user-agent"] || UA;
+    if (req.headers.range) hdr.Range = req.headers.range;
+    var method = req.method === "HEAD" ? "HEAD" : "GET", up = null, closed = false, counted = true;
+    proxyOpen++;
+    function done() { if (counted) { counted = false; proxyOpen--; stopLater(); } }
+    function cut() { if (up) { try { if (up.abort) up.abort(); else up.destroy(); } catch (e) {} } }
+    res.on("finish", done);
+    res.on("close", function () { closed = true; done(); cut(); });
+    (function go(url, hops) {
+        var mod = /^https:/i.test(url) ? https : http;
+        try { up = mod.request(reqOpts(url, { method: method, headers: hdr }), answer); }
+        catch (e) { log("stremio proxy: " + e.message); send(res, 502, { error: e.message }); done(); return; }
+        function answer(r) {
+            if (closed) { r.resume(); return; }
+            if (r.statusCode >= 300 && r.statusCode < 400 && r.headers.location && hops < 5) { r.resume(); go(require("url").resolve(url, r.headers.location), hops + 1); return; }
+            var out = {};
+            ["content-type", "content-length", "content-range", "accept-ranges", "last-modified", "etag"].forEach(function (k) { if (r.headers[k]) out[k] = r.headers[k]; });
+            if (!out["accept-ranges"] && r.statusCode === 206) out["accept-ranges"] = "bytes";
+            if (r.statusCode >= 400) log("stremio proxy: HTTP " + r.statusCode + " from " + redact(url).replace(/^(https?:\/\/[^\/]+).*$/, "$1"));
+            cors(res);
+            res.writeHead(r.statusCode, out);
+            r.on("error", function () { try { res.end(); } catch (e) {} });
+            r.pipe(res);
+        }
+        up.on("error", function (e) {
+            if (closed) return;
+            if (noV6Route(e)) { useIpv4(e, url); go(url, hops); return; }
+            log("stremio proxy: " + e.message);
+            if (!res.headersSent) send(res, 502, { error: e.message }); else res.end();
+        });
+        up.setTimeout(30000, cut);      // a site that stops sending: the player tries again (a new range)
+        up.end();
+    })(target, 0);
 }
 
 function handler(req, res) {
@@ -2190,6 +2334,13 @@ function handler(req, res) {
     // (2.0) APL TV's own torrent engine (BT above): for the screen itself only; its cache in the app's data folder
     if (path.indexOf("/bt/") === 0) {
         if (!local) { send(res, 403, { error: "local only" }); return; }
+        if (path.indexOf("/bt/proxy/") === 0) { proxyStream(req, res, path, u); return; }      // (2.1.4) no torrent engine needed
+        /* (2.1.3) the torrent engine is made at the first of these requests, not when the service loads: one of its lines
+           stopped the whole service on Tizen 5.5 (Node 4), and most screens never use it */
+        if (!BT) {
+            try { BT = makeBT(); }
+            catch (e) { log("bt: the torrent engine does not start here: " + e.message); send(res, 503, { error: "torrent engine: " + e.message }); return; }
+        }
         if (!btReady) {
             btReady = true;
             // (2.0) a computer (desktop/): the user's own cache folder
@@ -2552,10 +2703,12 @@ function devHandler(req, res) {
      GET /bt/stats                                            the swarms, as JSON
    The pieces are kept as small files in a rolling cache (the app's data folder, never /tmp, which is memory on a
    Samsung): the ones far behind what is watched go when it is full, and all of a torrent 2 minutes after its last
-   request. Download only: the screen never sends anything to the others. */
-var BT = (function () {
-    "use strict";
+   request. Download only: the screen never sends anything to the others.
+   (2.1.3) Made at the first /bt request (makeBT), not when the service loads: BT stays null until then. */
+var BT = null;
+function makeBT() {
     var net = require("net"), dgram = require("dgram"), fs = require("fs"), pth = require("path"), crypto = require("crypto");
+    var FC = fs.constants || require("constants");          // (2.1.3) Node 4 has no fs.constants (Tizen 4.0 to 5.5)
     var http = require("http"), https = require("https"), os = require("os");
     var BLOCK = 16384, MAX_PEERS = 50, PIPE = 20, AHEAD = 48 * 1048576, IDLE_MS = 120000;
     var PEER_ID = Buffer.concat([Buffer.from("-AP0200-"), crypto.randomBytes(12)]);
@@ -2645,6 +2798,7 @@ var BT = (function () {
                     } catch (e) {}
                 });
             });
+            req.setTimeout(12000);       // (2.1.3) the option alone does nothing before Node 6.8
             req.on("timeout", function () { req.abort(); });
             req.on("error", function () {});
         } catch (e) {}
@@ -2917,7 +3071,7 @@ var BT = (function () {
             (pr.queue = pr.queue || []).push(write);
             if (!pr.opening) {
                 pr.opening = true;
-                fs.open(pth.join(this.dir, String(i)), fs.constants.O_RDWR | fs.constants.O_CREAT, 420, function (err, fd) {
+                fs.open(pth.join(this.dir, String(i)), FC.O_RDWR | FC.O_CREAT, 420, function (err, fd) {
                     pr.opening = false;
                     if (err) { log("bt " + self.short + ": cache write: " + err.message); pr.queue = []; return; }
                     pr.fd = fd;
@@ -3276,7 +3430,7 @@ var BT = (function () {
     function busy() { return Object.keys(torrents).some(function (h) { return torrents[h].readers.length > 0; }); }
     function stopAll() { Object.keys(torrents).forEach(function (h) { torrents[h].destroy(); }); }
     return { setup: setup, handle: handle, stats: stats, busy: busy, stopAll: stopAll, _bdec: bdec, _benc: benc };
-})();
+}
 
 var btReady = false;
 var devKeys = [];
@@ -3332,7 +3486,7 @@ function signedManifest(base, cb) {
 function svcSwapNow() {
     var m = svcMeta(), file = SVC_DIR + "/service.js";
     if (global.APLTV_PLATFORM || !m.version || m.bad || vcmp(m.version, VERSION) <= 0) return "nothing newer";
-    if (BT.busy()) return "a torrent is playing";
+    if (BT && BT.busy()) return "a torrent is playing";
     var copy;
     try {
         svcMeta(function (x) { x.tries = (x.tries || 0) + 1; });
@@ -3342,7 +3496,7 @@ function svcSwapNow() {
     } catch (e) { svcMeta(function (x) { x.bad = String(e && e.message || e).slice(0, 200); }); return "the copy does not load: " + (e && e.message); }
     log("service " + VERSION + " hands over to " + m.version);
     clearTimeout(idle);
-    try { BT.stopAll(); } catch (e) {}
+    try { if (BT) BT.stopAll(); } catch (e) {}
     var old = server; server = null;
     try { old.close(); } catch (e) {}
     /* (2.0) the app's connection kept open (keep-alive) stayed with this old code: a development build's requests every

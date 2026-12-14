@@ -2,13 +2,37 @@
    core.js: small shared tools.
    DOM helpers, preferences, IndexedDB cache, HTTP, interface sounds
    (the same as APL Launcher), toast, icons, remote keys, time.
-   ES5 only: the app must also run on Tizen 6 screens.
+   ES5 only: the app must also run on Tizen 4 screens (Chromium 56).
    ============================================================ */
 (function (global) {
     "use strict";
 
     var TV = global.TV = global.TV || {};
     var T = TV.t;
+    /* (2.1.3) Samsung TVs of 2018 to 2020 (Tizen 4.0 to 5.5, Chromium 56 to 69, V8 before 7.0) sort more than ten items in
+       an order of their own where two of them are equal: the newest additions with the same date, the categories in your
+       language first, came out shuffled. There a sort keeps the order the items had where they are equal, as every newer
+       engine does; the engine's own sort still does the work. Newer engines (stable already) keep their sort untouched. */
+    (function () {
+        var a = [], i;
+        for (i = 0; i < 64; i++) a.push({ k: i % 2, i: i });
+        a.sort(function (x, y) { return x.k - y.k; });
+        for (i = 1; i < a.length; i++) if (a[i].k === a[i - 1].k && a[i].i < a[i - 1].i) break;
+        if (i === a.length) return;
+        var own = Array.prototype.sort;
+        function byText(x, y) { var p = String(x.v), q = String(y.v); return p < q ? -1 : p > q ? 1 : x.i - y.i; }
+        Object.defineProperty(Array.prototype, "sort", { configurable: true, writable: true, value: function (cmp) {
+            if (cmp !== undefined && typeof cmp !== "function") return own.call(this, cmp);
+            var n = this.length >>> 0, w = [], undef = 0, k;
+            if (n < 2) return this;
+            for (k = 0; k < n; k++) { if (!(k in this)) continue; if (this[k] === undefined) undef++; else w.push({ v: this[k], i: k }); }
+            own.call(w, cmp ? function (x, y) { return cmp(x.v, y.v) || x.i - y.i; } : byText);
+            for (k = 0; k < w.length; k++) this[k] = w[k].v;
+            for (; k < w.length + undef; k++) this[k] = undefined;
+            for (; k < n; k++) delete this[k];
+            return this;
+        } });
+    })();
     /* Where APL TV runs: a Samsung screen (Tizen), an LG TV (webOS), or the PC preview */
     TV.TIZEN = !!global.tizen;
     TV.WEBOS = !TV.TIZEN && !!(global.PalmSystem || global.PalmServiceBridge || global.webOSSystem);
@@ -28,14 +52,14 @@
        was stopped by Android when the playlist's refresh came on top of the video and the guides. TV.LOW_RAM is what the
        device says; TV.SMALL (below, with Settings > Display > Light Mode) keeps the heavy work away from playback
        (js/data.js, js/epg.js, js/home.js; Helper.java and Player.java do the same on their side).
-       1 GB: light; 2 GB or more: normal (an Android device under 1.6 GB). Android TV and Fire TV only: Samsung and LG
-       TVs stay as they are. */
+       1 GB: light; 2 GB or more: normal (an Android device under 1.6 GB). (2.1.3) A TV or a box without a touch screen:
+       light up to 2.5 GB (TV.TV_2G, below). Android TV and Fire TV only: Samsung and LG TVs stay as they are. */
     TV.RAM_MB = 0;
     TV.LOW_RAM = (function () {
         try {
             /* Android's own "low-RAM device" counts too (a crash report: a Hisense of 1.8 GB that Android calls low-RAM,
                closed during a movie with Light Mode off) */
-            if (TV.ANDROID && global.APLAndroid.memory) { var m = JSON.parse(global.APLAndroid.memory() || "{}"); TV.RAM_MB = m.total || 0; return (TV.RAM_MB > 0 && TV.RAM_MB < 1600) || m.small === true; }
+            if (TV.ANDROID && global.APLAndroid.memory) { var m = JSON.parse(global.APLAndroid.memory() || "{}"); TV.RAM_MB = m.total || 0; TV.RAM_EXACT = TV.RAM_MB > 0; return (TV.RAM_MB > 0 && TV.RAM_MB < 1600) || m.small === true; }
             // an older Android package: the browser's own figure, rounded down (1 = 1 to 2 GB)
             var dm = global.navigator.deviceMemory;
             if (TV.ANDROID && dm) { TV.RAM_MB = dm * 1024; return dm <= 1; }
@@ -170,6 +194,9 @@
         b.call(uri, JSON.stringify(params || {}));
         return b;
     };
+    /* (2.1.3) Tizen 4.0 (2018 TVs, Chromium 56) has no CSS Grid at all: the class no-grid lays out what uses one with
+       flexbox instead (css/tv.css .no-grid: the sports calendar's month) */
+    try { if (!(global.CSS && CSS.supports && CSS.supports("display", "grid"))) document.documentElement.classList.add("no-grid"); } catch (e) {}
     /* Tizen 6.0 (2021 TVs, Chromium 76) has no flex gap: the items of a row would touch.
        There the class no-gap spaces them with margins instead (rules generated at the end of tv2.css). */
     (function () {
@@ -257,8 +284,8 @@
     TV.fullKey = sk;
     TV.forget = function (fullKey) { delete memo[fullKey]; if (/^prefs(@|$)/.test(fullKey)) prefsReload(); };
 
-    var DEFAULTS = { whoAtStart: true, guideKeep: false, tvGuide: true, sportsTab: true, guideTab: true, audioDelay: 0, pictureMode: "fit", language: "auto", sounds: true, showAdult: false, mergeQuality: true, chanOrder: "list", autoPreview: false, motion: true, startTab: "home", lastChannel: null, timeFormat: "24",
-                     audioLang: "auto", audioLang2: "orig", subLang: "auto", subLang2: "off", subSize: "m", subColor: "white", subBg: "outline", subPos: "low", autoNext: false, skipIntro: "button", resumePrompt: true, autoUpdate: true, screenSaver: "auto", oledMode: "auto", tidyCats: true, tidyNames: true, kbLayout: "auto", timeshift: true, crashReports: "ask", lightMode: "auto" };
+    var DEFAULTS = { whoAtStart: true, guideKeep: false, tvGuide: true, sportsTab: true, guideTab: true, audioDelay: 0, pictureMode: "fit", language: "auto", sounds: true, searchSuggest: false, showAdult: false, mergeQuality: true, chanOrder: "list", autoPreview: false, motion: true, startTab: "home", lastChannel: null, timeFormat: "24",
+                     audioLang: "auto", audioLang2: "orig", subLang: "auto", subLang2: "off", subSize: "m", subColor: "white", subBg: "outline", subPos: "low", autoNext: false, backToCorner: false, skipIntro: "button", resumePrompt: true, autoUpdate: true, screenSaver: "auto", oledMode: "auto", tidyCats: true, tidyNames: true, kbLayout: "auto", timeshift: true, crashReports: "ask", lightMode: "auto" };
     var prefs = TV.load("prefs", {}) || {};
     var prefListeners = [];
     /* (2.0) A profile's own settings: its languages and subtitles (the first profile's until it chooses), and its
@@ -266,7 +293,8 @@
     var PER_PREF = { audioLang: 1, audioLang2: 1, subLang: 1, subLang2: 1, subSize: 1, subColor: 1, subBg: 1, subPos: 1,
                      startTab: 2, lastChannel: 2, startPlay: 2, moviesCat: 2, seriesCat: 2, moviesSort: 2, seriesSort: 2, moviesHideWatched: 2, seriesHideWatched: 2,
                      liveCat: 2, sportsFav: 2, spoilerFree: 2, ntfyTopic: 2, mvSaved: 2,
-                     theme: 1, accent: 1, focusAccent: 1 };          // (2.0) js/look.js: each profile its own colours
+                     theme: 1, accent: 1, focusAccent: 1,           // (2.0) js/look.js: each profile its own colours
+                     language: 1, sportsTab: 1 };                   // (2.1.3) #116 its interface's language (js/i18n.js), #114 its Sports tab
     var pprefs = profileId !== "main" ? (TV.load("prefs@" + profileId, {}) || {}) : null, kidNow = false;
     function prefsReload() { prefs = TV.load("prefs", {}) || {}; pprefs = profileId !== "main" ? (TV.load("prefs@" + profileId, {}) || {}) : null; }
     function has(o, k) { return !!o && Object.prototype.hasOwnProperty.call(o, k); }
@@ -275,9 +303,22 @@
         if (pprefs && PER_PREF[k]) { if (has(pprefs, k)) return pprefs[k]; if (PER_PREF[k] === 2) return DEFAULTS[k]; }
         return has(prefs, k) ? prefs[k] : DEFAULTS[k];
     };
+    /* (2.1.3, #114 #116) The first profile's own setting changed: the other profiles that never chose one read the first
+       profile's until then, so they keep the one they had. A choice made on one profile never moves another. */
+    function keepOthers(k, v) {
+        var was = TV.pref(k);
+        if (was === v) return;
+        plist().forEach(function (p) {
+            if (p.id === "main") return;
+            var o = TV.load("prefs@" + p.id, {}) || {};
+            if (has(o, k)) return;
+            o[k] = was === undefined ? null : was;
+            TV.save("prefs@" + p.id, o);
+        });
+    }
     TV.setPref = function (k, v) {
         if (pprefs && PER_PREF[k]) { pprefs[k] = v; TV.save("prefs@" + profileId, pprefs); }
-        else { prefs[k] = v; TV.save("prefs", prefs); }
+        else { if (PER_PREF[k] === 1) keepOthers(k, v); prefs[k] = v; TV.save("prefs", prefs); }
         prefListeners.forEach(function (fn) { try { fn(k, v); } catch (e) {} });
     };
 
@@ -364,8 +405,14 @@
         lowHandlers.forEach(function (fn) { try { var w = fn(+level || 0); if (w) freed.push(w); } catch (e) {} });
         TV.log("memory: Android asked to free some (" + level + ")" + (freed.length ? ": " + freed.join(", ") : ""));
     };
-    /* Light Mode (Settings > Display): Automatic (the device's memory, TV.LOW_RAM), On (a TV that lags with 2 GB), Off */
-    TV.SMALL = TV.ANDROID && (TV.pref("lightMode") === "on" || (TV.pref("lightMode") !== "off" && TV.LOW_RAM));
+    /* Light Mode (Settings > Display): Automatic (the device's memory, TV.LOW_RAM), On (a TV that lags with 2 GB), Off.
+       (2.1.3) Automatic is also on for a TV or a box (no touch screen) of 2.5 GB or less (#125: a TCL Smart TV Pro of
+       2 GB, 5 to 7 times slower than a Shield, closed on a 4K channel with Light Mode off), and for one that proved slow
+       (js/data.js: its titles indexed far slower than any other TV, "slowBox"). Your own On or Off always wins. */
+    TV.TV_2G = TV.ANDROID && !TV.TOUCH && !!TV.RAM_EXACT && TV.RAM_MB < 2600;
+    TV.SLOW_BOX = TV.ANDROID && !TV.TOUCH && !!(TV.load("slowBox", null) || {}).slow;
+    TV.AUTO_LIGHT = TV.LOW_RAM || TV.TV_2G || TV.SLOW_BOX;
+    TV.SMALL = TV.ANDROID && (TV.pref("lightMode") === "on" || (TV.pref("lightMode") !== "off" && TV.AUTO_LIGHT));
     // (2.0.1) and flat menus (css/tv2.css html.lite): no glass edges, no soft shadows, nothing blurred behind
     if (TV.SMALL) document.documentElement.classList.add("lite");
     try { if (TV.ANDROID && global.APLAndroid.light) global.APLAndroid.light(TV.SMALL); } catch (e) {}     // Helper.java, Player.java
@@ -375,7 +422,9 @@
     var smallSet = TV.load("smallSet", 0);
     if (TV.SMALL && !smallSet) {
         TV.save("smallSet", { tvGuide: TV.pref("tvGuide"), motion: TV.pref("motion") });
-        TV.setPref("tvGuide", false);
+        /* (2.1.3) turned on by itself on a TV of 2 to 2.5 GB, or one that proved slow: the guide and its tab stay (what's on
+           is what such a TV is watched for; Light Mode keeps fewer public guides, js/epg.js). Turned on by you, or under 1.5 GB: off */
+        if (TV.pref("lightMode") === "on" || TV.LOW_RAM) TV.setPref("tvGuide", false);
         TV.setPref("motion", false);
         TV.smallFirst = true;
     } else if (!TV.SMALL && smallSet) {
@@ -484,9 +533,11 @@
         if (TV.blackbox) TV.blackbox.dirty();
     };
     setTimeout(function () {
-        var ram = TV.RAM_MB ? (TV.RAM_MB / 1024).toFixed(1) + " GB" : "memory unknown";
-        if (TV.SMALL) TV.log("Light Mode on (" + (TV.pref("lightMode") === "on" ? "chosen" : "automatic") + ", " + ram + "): the playlist's refresh waits until nothing plays, 2 catalogs on Home, smaller covers, 2 public guides" + (TV.smallFirst ? "; the TV guide and the animations turned off (Settings)" : ""));
-        else TV.log("Light Mode off (" + (TV.pref("lightMode") === "off" ? "chosen" : "automatic") + ", " + ram + ")");
+        // (2.1.3) the memory in MB, and why Automatic chose what it did
+        var ram = TV.RAM_MB ? Math.round(TV.RAM_MB) + " MB" + (TV.RAM_EXACT ? "" : " (the browser's guess)") : "memory unknown";
+        var why = TV.LOW_RAM ? "little memory" : TV.TV_2G ? "a TV with 2.5 GB or less" : TV.SLOW_BOX ? "a slow TV: " + ((TV.load("slowBox", null) || {}).rate || "?") + " titles indexed per second" : "";
+        if (TV.SMALL) TV.log("Light Mode on (" + (TV.pref("lightMode") === "on" ? "chosen" : "automatic: " + why) + ", " + ram + "): the playlist's refresh waits until nothing plays, 2 catalogs on Home, smaller covers, 2 public guides" + (TV.smallFirst ? "; the TV guide and the animations turned off (Settings)" : ""));
+        else TV.log("Light Mode off (" + (TV.pref("lightMode") === "off" ? "chosen" + (why ? ", Automatic would turn it on: " + why : "") : "automatic") + ", " + ram + (TV.TOUCH ? ", a touch screen" : "") + ")");
     }, 0);
 
     /* ---------- black box (js/crash.js) ----------
@@ -732,6 +783,36 @@
             out.push(f[0]);
         });
         return out;
+    };
+    /* (2.1.3, asked on Reddit) A version's video format, from its name: "HEVC", "AV1", "H.264" or "" (not said) */
+    TV.codecOf = function (text) {
+        var t = String(text || "");
+        return /\bav1\b/i.test(t) ? "AV1" : /\b(hevc|h[ .]?265|x265)\b/i.test(t) ? "HEVC" : /\b(h[ .]?264|x264|avc)\b/i.test(t) ? "H.264" : "";
+    };
+    /* Whether this screen decodes it: asked once of its browser (the same decoders as its player on Android, iOS and
+       webOS); Samsung's screens decode HEVC since 2015 (Tizen), AV1 since 2020 (Tizen 5.5 and later) */
+    var codecMemo = {};
+    TV.codecPlays = function (c) {
+        if (!c || c === "H.264") return true;
+        if (codecMemo[c] !== undefined) return codecMemo[c];
+        var types = c === "AV1" ? ['video/mp4; codecs="av01.0.08M.08"', 'video/webm; codecs="av01.0.08M.08"'] : ['video/mp4; codecs="hvc1.1.6.L120.90"', 'video/mp4; codecs="hev1.1.6.L120.90"'];
+        var ok = false;
+        try {
+            var MS = global.ManagedMediaSource || global.MediaSource, v = document.createElement("video");
+            types.forEach(function (t) { if ((MS && MS.isTypeSupported && MS.isTypeSupported(t)) || /probably|maybe/.test(v.canPlayType(t))) ok = true; });
+        } catch (e) {}
+        if (!ok && TV.TIZEN) { var tv = +((String(navigator.userAgent).match(/Tizen (\d+(\.\d+)?)/) || [])[1] || 0); ok = c === "HEVC" || tv >= 5.5; }
+        return (codecMemo[c] = ok);
+    };
+    /* How much a version's video format counts (Settings > Playback > Video Format): the one you chose first; one this
+       screen cannot decode last; Automatic: HEVC a little before H.264 (smaller for the same picture) where it plays */
+    TV.codecBonus = function (text) {
+        var c = TV.codecOf(text);
+        if (!c) return 0;
+        if (!TV.codecPlays(c)) return -14;
+        var p = (TV.pref && TV.pref("videoCodec")) || "auto";
+        if (p === "auto") return c === "HEVC" ? 1 : 0;
+        return p === { HEVC: "hevc", AV1: "av1", "H.264": "h264" }[c] ? 8 : 0;
     };
     /* How much a version's premium formats count when Premium Formats First is on (Settings > Playback) */
     TV.formatBonus = function (text) {

@@ -70,15 +70,12 @@ public class MainActivity extends Activity {
         KEYS.put(KeyEvent.KEYCODE_PROG_GREEN, 404);
         KEYS.put(KeyEvent.KEYCODE_PROG_YELLOW, 405);
         KEYS.put(KeyEvent.KEYCODE_PROG_BLUE, 406);
+        KEYS.put(KeyEvent.KEYCODE_SEARCH, 170);          // a remote's or keyboard's search key: the quick search
         for (int i = 0; i <= 9; i++) KEYS.put(KeyEvent.KEYCODE_0 + i, 48 + i);
     }
 
     /* (2.0) a phone or a tablet: a touch screen, not a TV */
-    boolean isTouchDevice() {
-        android.app.UiModeManager um = (android.app.UiModeManager) getSystemService(UI_MODE_SERVICE);
-        boolean tv = um != null && um.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
-        return !tv && getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
-    }
+    boolean isTouchDevice() { return Crash.touch(this); }
     /* On a phone or a tablet the status and navigation bars hide (a swipe from the edge brings them back a moment) */
     @SuppressWarnings("deprecation")
     void immersive() {
@@ -241,7 +238,7 @@ public class MainActivity extends Activity {
        opens APL TV with resume=<title> or channel=<channel> (js/app.js readRequest). Opened again while
        running: the page hears "appcontrol", as on Samsung. */
     // (2.0) profile, profileName, profileColor: APL Launcher's profile in use (js/app.js launcherProfile)
-    private static final String[] REQUEST_KEYS = { "resume", "title", "channel", "tab", "search", "play", "profile", "profileName", "profileColor", "profileKid" };
+    private static final String[] REQUEST_KEYS = { "resume", "title", "channel", "tab", "search", "play", "profile", "profileName", "profileColor", "profileKid", "action" };
     private boolean takeRequest(Intent i) {
         if (i == null || i.getExtras() == null) return false;
         JSONObject o = new JSONObject();

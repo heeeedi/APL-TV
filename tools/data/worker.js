@@ -32,10 +32,17 @@
                                  screen lacks: -> { at, chans: { name: programmes } }, exactly what the screens' helper
                                  gave after reading the whole file itself (tens of MB). 404 when the country is not here
                                  or its guide is more than 14 hours old: the screen reads the file itself, as before.
-   PUT /v1/guides/<cc>/<v>/<n|index>
+   POST /v1/logos {q: {cc: [names]}}
+                                 (2.1.3, #66 #84) The channels' logos in the same public guides (each channel's <icon>,
+                                 https only), for the channels a screen shows without one (none in its playlist, or one
+                                 the screen can't show): the names asked as /v1/guide asks them, up to 12 countries and
+                                 5,000 names a request -> { at, logos: { cc: { name: address } } }, only the names
+                                 found. A country without logos here is left out (the screen asks again another day).
+   PUT /v1/guides/<cc>/<v>/<n|index|logos>
                                  Only from tools/guides/compile.mjs in GitHub Actions (repository Knikt/apl-tv-guides,
                                  every 6 hours): GitHub's signature of the run is checked (OpenID Connect), no password
                                  nor key anywhere. The shards of text first, the index last; the old ones are let go.
+                                 (2.1.3) Then the logos: a country's in one row, replaced each time.
                                  Kept in the D1 database bound as GUIDES.
 
    HTTPS only (a request in clear is refused before it is read; HSTS). A screen's own key travels in a header, never
@@ -153,6 +160,17 @@ function pickLogo(images, lang) {
     for (const p of pref) for (const l of logos) if (l.iso_639_1 === p && !/\.svg$/i.test(l.file_path)) return img(l.file_path, "w500");
     return "";
 }
+/* (2.1.3, #111) the poster in the screen's language, else English, else one without words, else the original language's:
+   TMDB's own (poster_path) goes from the screen's language straight to the original one; it stays when none comes before it */
+function posterRank(p, lang) { const l = p && p.iso_639_1 && p.iso_639_1 !== "xx" ? p.iso_639_1 : null, i = [lang, "en", null].indexOf(l); return i < 0 ? 3 : i; }
+function pickPoster(images, path, lang) {
+    const ps = ((images && images.posters) || []).filter((p) => p && p.file_path && !/\.svg$/i.test(p.file_path))
+        .sort((a, b) => posterRank(a, lang) - posterRank(b, lang) || (b.vote_average || 0) - (a.vote_average || 0));
+    let own = 3;
+    for (const p of ps) if (p.file_path === path) own = posterRank(p, lang);
+    const best = ps[0];
+    return img(best && posterRank(best, lang) < own ? best.file_path : path || (best && best.file_path), "w500");
+}
 async function imdbRating(kind, imdbId) {
     if (!imdbId) return 0;
     const hit = recall("imdb:" + imdbId);
@@ -186,7 +204,7 @@ async function title(kind, id, locale, lang, key) {
             year: parseInt(String(d.release_date || d.first_air_date || "").slice(0, 4), 10) || 0,
             runtime: d.runtime || (d.episode_run_time && d.episode_run_time[0]) || 0,
             genres: (d.genres || []).map((g) => g.name).slice(0, 3),
-            backdrop: img(d.backdrop_path, "w1280"), poster: img(d.poster_path, "w500"), logo: pickLogo(d.images, lang),
+            backdrop: img(d.backdrop_path, "w1280"), poster: pickPoster(d.images, d.poster_path, lang), logo: pickLogo(d.images, lang),
             imdbId, imdb: await imdbRating(kind, imdbId), tmdb: d.vote_count > 20 ? Math.round(d.vote_average * 10) / 10 : 0,
             cast: ((d.credits && d.credits.cast) || []).slice(0, 20).map((c) => ({ id: c.id, name: c.name, role: c.character || "", photo: img(c.profile_path, "w185") })),
             director: directors.map((c) => c.name), seasons: d.number_of_seasons || 0, trailer: trailer ? trailer.key : "",
@@ -251,7 +269,8 @@ let guidesReady = null;
 function guidesTables(db) {
     return guidesReady || (guidesReady = db.batch([
         db.prepare("CREATE TABLE IF NOT EXISTS guide_index (cc TEXT PRIMARY KEY, v INTEGER NOT NULL, at INTEGER NOT NULL, head TEXT NOT NULL, idx TEXT NOT NULL)"),
-        db.prepare("CREATE TABLE IF NOT EXISTS guide_shard (cc TEXT NOT NULL, v INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (cc, v, n))")
+        db.prepare("CREATE TABLE IF NOT EXISTS guide_shard (cc TEXT NOT NULL, v INTEGER NOT NULL, n INTEGER NOT NULL, data TEXT NOT NULL, PRIMARY KEY (cc, v, n))"),
+        db.prepare("CREATE TABLE IF NOT EXISTS guide_logos (cc TEXT PRIMARY KEY, v INTEGER NOT NULL, at INTEGER NOT NULL, head TEXT NOT NULL, idx TEXT NOT NULL, urls TEXT NOT NULL)")
     ]).catch((e) => { guidesReady = null; throw e; }));
 }
 async function putGuide(req, env, cc, v, part, url) {
@@ -260,6 +279,7 @@ async function putGuide(req, env, cc, v, part, url) {
     if (!CC_RE.test(cc) || !/^\d{13}$/.test(v)) return err("fields");
     const db = env.GUIDES, text = await req.text();
     await guidesTables(db);
+    if (part === "logos") return putLogos(db, cc, v, text);
     if (part !== "index") {
         const n = parseInt(part, 10);
         if (!(n >= 0 && n < 1296) || text.length > 1000000) return err("fields");
@@ -330,11 +350,79 @@ async function getGuide(req, env) {
     return new Response('{"at":' + g.at + ',"asked":' + names.length + ',"found":' + parts.length + ',"chans":{' + parts.join(",") + "}}",
         { headers: Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, CORS) });
 }
+/* ---------- (2.1.3, #66 #84) the channels' logos of the same guides ----------
+   guide_logos: a country's line of facts (its folders: dirs), its records of 14 signs sorted by the hash of a name (the
+   hash (11), the logo's line (3), in base 36) and its logos, one a line, "<its folder> <file>". Read whole once, kept
+   10 minutes; each address made and checked only when a screen asks for it. Kept 30 days: a logo changes seldom. */
+const LOGO_REC = 14, LOGO_STALE_MS = 30 * 86400000, LOGO_RE = /^https:\/\/[a-z0-9.-]+(:\d+)?\/[^\s"'<>\\]*$/i;
+async function putLogos(db, cc, v, text) {
+    const a = text.indexOf("\n"), b = a < 0 ? -1 : text.indexOf("\n", a + 1);
+    if (b < 0 || text.length > 1900000) return err("fields");
+    let head;
+    try { head = JSON.parse(text.slice(0, a)); } catch (e) { return err("bad_json"); }
+    const idx = text.slice(a + 1, b), urls = text.slice(b + 1);
+    if (!idx.length || idx.length % LOGO_REC || !Array.isArray(head.dirs) || !head.dirs.length || head.dirs.length > 1296 || !head.dirs.every((d) => typeof d === "string" && LOGO_RE.test(d))) return err("fields");
+    await db.prepare("INSERT OR REPLACE INTO guide_logos (cc, v, at, head, idx, urls) VALUES (?, ?, ?, ?, ?, ?)").bind(cc, +v, +head.at || Date.now(), JSON.stringify({ at: head.at, names: idx.length / LOGO_REC, dirs: head.dirs }), idx, urls).run();
+    memo.delete("glogo:" + cc);
+    return json({ ok: true, cc, v: +v, logos: idx.length / LOGO_REC + " names" });
+}
+async function guideLogos(db, cc) {
+    const hit = recall("glogo:" + cc);
+    if (hit !== undefined) return hit;
+    const row = await db.prepare("SELECT at, head, idx, urls FROM guide_logos WHERE cc = ?").bind(cc).first();
+    const g = row ? { at: row.at, dirs: JSON.parse(row.head).dirs || [], idx: row.idx, lines: row.urls.split("\n") } : null;
+    remember("glogo:" + cc, g, 10 * 60000);
+    return g;
+}
+function logoOf(g, name) {
+    const h = cyrb53(name).toString(36).padStart(11, "0"), idx = g.idx;
+    let lo = 0, hi = idx.length / LOGO_REC - 1;
+    while (lo <= hi) {
+        const mid = (lo + hi) >> 1, k = idx.substr(mid * LOGO_REC, 11);
+        if (k === h) {
+            const line = g.lines[parseInt(idx.substr(mid * LOGO_REC + 11, 3), 36)] || "", sp = line.indexOf(" ");
+            const u = sp > 0 ? (g.dirs[parseInt(line.slice(0, sp), 36)] || "") + line.slice(sp + 1) : "";
+            return u.length <= 300 && LOGO_RE.test(u) ? u : "";
+        }
+        if (k < h) lo = mid + 1; else hi = mid - 1;
+    }
+    return "";
+}
+async function getLogos(req, env) {
+    if (!env.GUIDES) return err("no_database", 503);
+    const t = await req.text();
+    if (t.length > 400000) return err("too_big", 413);
+    let b;
+    try { b = JSON.parse(t); } catch (e) { return err("bad_json"); }
+    const q = b && b.q && typeof b.q === "object" && !Array.isArray(b.q) ? b.q : null;
+    const ccs = q ? Object.keys(q).filter((cc) => CC_RE.test(cc) && Array.isArray(q[cc])).slice(0, 12) : [];
+    if (!ccs.length) return err("fields");
+    await guidesTables(env.GUIDES);
+    const gs = await Promise.all(ccs.map((cc) => guideLogos(env.GUIDES, cc)));
+    const logos = {};
+    let budget = 5000, asked = 0, found = 0;
+    ccs.forEach((cc, i) => {
+        const g = gs[i];
+        if (!g || Date.now() - g.at > LOGO_STALE_MS) return;
+        const o = logos[cc] = {};
+        for (const name of q[cc]) {
+            if (budget <= 0) break;
+            if (typeof name !== "string" || !name || name.length > 120 || name in o) continue;
+            budget--; asked++;
+            const u = logoOf(g, name);
+            if (u) { o[name] = u; found++; }
+        }
+    });
+    return new Response(JSON.stringify({ at: Date.now(), asked, found, logos }), { headers: Object.assign({ "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" }, CORS) });
+}
 async function listGuides(env) {
     if (!env.GUIDES) return err("no_database", 503);
     await guidesTables(env.GUIDES);
     const rows = await env.GUIDES.prepare("SELECT cc, at, head FROM guide_index ORDER BY cc").all();
-    return json({ now: Date.now(), guides: (rows.results || []).map((r) => Object.assign({ cc: r.cc, at: r.at, hoursAgo: Math.round((Date.now() - r.at) / 360000) / 10 }, JSON.parse(r.head))) }, 200, 60);
+    // (2.1.3) and how many names have a logo, for each country
+    const lr = await env.GUIDES.prepare("SELECT cc, head FROM guide_logos").all(), logos = {};
+    for (const r of lr.results || []) logos[r.cc] = JSON.parse(r.head).names || 0;
+    return json({ now: Date.now(), guides: (rows.results || []).map((r) => Object.assign({ cc: r.cc, at: r.at, hoursAgo: Math.round((Date.now() - r.at) / 360000) / 10 }, JSON.parse(r.head), { logos: logos[r.cc] || 0 })) }, 200, 60);
 }
 
 /* ---------- TMDB for the screens without a key: the server's own (the secret TMDB_KEY) ----------
@@ -473,8 +561,9 @@ async function route(req, env) {
     const url = new URL(req.url), p = url.pathname.replace(/\/+$/, "") || "/", q = url.searchParams;
     if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
     if (p === "/v1/guide" && req.method === "POST") return getGuide(req, env);
+    if (p === "/v1/logos" && req.method === "POST") return getLogos(req, env);
     if (p === "/v1/lists" && req.method === "POST") { if (tooFast(req)) return err("too_many", 429); return getLists(req, env); }
-    const gm = /^\/v1\/guides\/([a-z]{2})\/(\d{13})\/(index|\d{1,4})$/.exec(p);
+    const gm = /^\/v1\/guides\/([a-z]{2})\/(\d{13})\/(index|logos|\d{1,4})$/.exec(p);
     if (gm && req.method === "PUT") return putGuide(req, env, gm[1], gm[2], gm[3], url);
     if (req.method !== "GET") return err("method", 405);
     if (p === "/") return new Response("APL TV data: ready", { headers: Object.assign({ "Content-Type": "text/plain" }, CORS) });

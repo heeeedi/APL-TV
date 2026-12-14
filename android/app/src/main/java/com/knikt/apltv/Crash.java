@@ -175,13 +175,35 @@ final class Crash {
        and the page waits for nothing to play before its heavy work (js/core.js TV.SMALL) */
     /* Settings > Display > Light Mode, from the page (js/core.js TV.SMALL): it wins over the memory figure */
     static volatile Boolean forced = null;
-    static boolean small(Context c) { Boolean f = forced; return f != null ? f : lowRam(c); }
+    static boolean small(Context c) { Boolean f = forced; return f != null ? f : lowRam(c) || tv2g(c); }
     static boolean lowRam(Context c) {
         try {
             ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
             ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
             am.getMemoryInfo(mi);
             return am.isLowRamDevice() || (mi.totalMem > 0 && mi.totalMem < 1600L * 1024 * 1024);
+        } catch (Throwable e) { return false; }
+    }
+    /* (2.1.3) A TV or a box (no touch screen) of 2.5 GB or less: Light Mode by itself too, before the page says (js/core.js
+       TV.TV_2G; crash report #125, a TCL of 2 GB). Under 2.5 GB, any device: no 4K first and a smaller video buffer
+       (Player.java) */
+    static final long SMALL_TV_MB = 2600;
+    static long totalMb(Context c) {
+        try {
+            ActivityManager am = (ActivityManager) c.getSystemService(Context.ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            return mi.totalMem > 0 ? mi.totalMem >> 20 : 0;
+        } catch (Throwable e) { return 0; }
+    }
+    static boolean under2g5(Context c) { long mb = totalMb(c); return mb > 0 && mb < SMALL_TV_MB; }
+    static boolean tv2g(Context c) { return !touch(c) && under2g5(c); }
+    /* A phone or a tablet: a touch screen that is not a TV (MainActivity.isTouchDevice, js/core.js TV.TOUCH) */
+    static boolean touch(Context c) {
+        try {
+            android.app.UiModeManager um = (android.app.UiModeManager) c.getSystemService(Context.UI_MODE_SERVICE);
+            boolean tv = um != null && um.getCurrentModeType() == android.content.res.Configuration.UI_MODE_TYPE_TELEVISION;
+            return !tv && c.getPackageManager().hasSystemFeature(android.content.pm.PackageManager.FEATURE_TOUCHSCREEN);
         } catch (Throwable e) { return false; }
     }
     static String memoryJson(Context c) {

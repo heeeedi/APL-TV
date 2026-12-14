@@ -49,6 +49,8 @@
     function toggleRow(label, key, desc, after) {
         return { label: label, value: TV.pref(key) ? T("On") : T("Off"), desc: desc, run: function () { TV.setPref(key, !TV.pref(key)); if (after) after(); redraw(); } };
     }
+    // (2.1.3, #114 #116) a setting each profile has its own (js/core.js PER_PREF): said under it when there are several
+    function ownDesc(desc) { return TV.profiles.visible().length > 1 ? desc + " " + T("For this profile.") : desc; }
     /* (2.1) the first page on a phone: your account and your playlists as they are, the rest a category each, its rows
        on its own page (90 rows one under the other before). No coloured icons: no icon at all in a phone's rows */
     var CATS = [["Playback", "play"], ["Display", "eye"], ["TV Guide", "calendar"], ["Movie and Series Information", "film"],
@@ -134,16 +136,16 @@
         rows.push({ label: T("Channel Order"), value: TV.pref("chanOrder") === "az" ? T("A to Z") : T("Playlist Order"),
             desc: T("In Live TV, the TV Guide and your favorites. A to Z: by name. Playlist order: as your provider ordered them (and you, for your favorites and groups)."),
             run: function () { TV.setPref("chanOrder", TV.pref("chanOrder") === "az" ? "list" : "az"); D.rebuild(); redraw(); } });
-        rows.push({ label: T("Audio Language"), value: langLabel(TV.pref("audioLang")), acc: "chevron", desc: T("The language movies and series start in, when the video has it."),
+        rows.push({ label: T("Audio Language"), value: langLabel(TV.pref("audioLang")), acc: "chevron", desc: ownDesc(T("The language movies and series start in, when the video has it.")),
             run: function () { choose(T("Audio Language"), "audioLang", [["auto", T("Screen Language")], ["orig", T("Original Version")]].concat(langChoices())); } });
-        rows.push({ label: T("Second Audio Language"), value: langLabel(TV.pref("audioLang2")), acc: "chevron", desc: T("Used when the first language is not in the video."),
+        rows.push({ label: T("Second Audio Language"), value: langLabel(TV.pref("audioLang2")), acc: "chevron", desc: ownDesc(T("Used when the first language is not in the video.")),
             run: function () { choose(T("Second Audio Language"), "audioLang2", [["none", T("None")], ["orig", T("Original Version")]].concat(langChoices())); } });
-        rows.push({ label: T("Subtitles"), value: langLabel(TV.pref("subLang"), true), acc: "chevron", desc: T("Automatic: subtitles in your language only when the sound is in another language."),
+        rows.push({ label: T("Subtitles"), value: langLabel(TV.pref("subLang"), true), acc: "chevron", desc: ownDesc(T("Automatic: subtitles in your language only when the sound is in another language.")),
             run: function () { choose(T("Subtitles"), "subLang", [["auto", T("Automatic")], ["off", T("Off")]].concat(langChoices())); } });
-        rows.push({ label: T("Second Subtitle Language"), value: langLabel(TV.pref("subLang2"), true), acc: "chevron", desc: T("Used when the first subtitle language is not in the video."),
+        rows.push({ label: T("Second Subtitle Language"), value: langLabel(TV.pref("subLang2"), true), acc: "chevron", desc: ownDesc(T("Used when the first subtitle language is not in the video.")),
             run: function () { choose(T("Second Subtitle Language"), "subLang2", [["off", T("None")]].concat(langChoices())); } });
         rows.push(toggleRow(T("Two Subtitles at Once"), "subDual", T("For two people watching together: the video's own subtitles stay on when you choose OpenSubtitles', and show above them. In the player: Subtitles, choose both.")));
-        rows.push({ label: T("Subtitle Style"), acc: "chevron", icon: "cc", desc: T("Size, colour, background and position of the subtitles."), run: function () { push(subStylePage()); } });
+        rows.push({ label: T("Subtitle Style"), acc: "chevron", icon: "cc", desc: ownDesc(T("Size, colour, background and position of the subtitles.")), run: function () { push(subStylePage()); } });
         // (2.0) a channel when APL TV opens
         var lastCh = D.channel(TV.pref("lastChannel")), sp = TV.pref("startPlay"), spCh = sp && sp !== "last" ? D.channel(sp) : null;
         rows.push({ label: T("When APL TV Opens"), value: !sp ? T("The Last Page") : sp === "last" ? T("The Last Channel") : (spCh ? spCh.name : T("The Last Page")), acc: "chevron",
@@ -161,6 +163,13 @@
         // (2.0) IMAX, 70 mm, Dolby Vision and Atmos first among a title's versions
         rows.push(toggleRow(T("Premium Formats First"), "premiumFirst", TV.TIZEN ? T("When a title has versions in IMAX, 70 mm, HDR10+ or Dolby Atmos, they come first. Samsung screens don't show Dolby Vision: those copies are not preferred here.")
             : T("When a title has versions in IMAX, 70 mm, Dolby Vision, HDR10+ or Dolby Atmos, they come first.")));
+        /* (2.1.3, asked on Reddit) H.265 (HEVC), AV1 or H.264 first among a title's versions; one this screen cannot decode: last */
+        var VC = [["auto", T("Automatic")], ["hevc", "H.265 (HEVC)"], ["av1", "AV1"], ["h264", "H.264"]];
+        rows.push({ label: T("Video Format"), value: (VC.filter(function (x) { return x[0] === (TV.pref("videoCodec") || "auto"); })[0] || VC[0])[1], acc: "chevron",
+            desc: T("When a title has versions in several formats, the one you choose comes first. This screen decodes: {list}.", { list: ["H.264"].concat(TV.codecPlays("HEVC") ? ["HEVC"] : [], TV.codecPlays("AV1") ? ["AV1"] : []).join(", ") }),
+            run: function () { choose(T("Video Format"), "videoCodec", VC); } });
+        // (2.2) Back sends the video into the corner instead of stopping it (js/osd.js cornerOnBack); not on a phone
+        if (!TV.PHONE) rows.push(toggleRow(T("Back Keeps Playing"), "backToCorner", T("Back in the player keeps the movie or channel playing in a corner while you browse. Stop closes it. Off: Back stops it, as before.")));
         rows.push(toggleRow(T("Autoplay Next Episode"), "autoNext", T("Off: near the end of an episode, the next one is only offered (with the series' picture, never a spoiler).")));
         rows.push(toggleRow(T("Pause Live TV (Timeshift)"), "timeshift", T("Pause a channel and go back in it (◀ ▶ 10 s): APL TV keeps it from the moment you pause, up to an hour. Play/Pause or the first button of the bar pauses, Stop goes back to live.")));
         rows.push({ label: T("Live Stream Format"), value: TV.pref("liveFormat") === "m3u8" ? "HLS (m3u8)" : "MPEG-TS", desc: T("For Xtream accounts. Try HLS if channels stutter or do not start."),
@@ -191,8 +200,9 @@
         // js/core.js TV.SMALL: Automatic follows the memory of the device; a change restarts APL TV
         var LIGHT = [["auto", T("Automatic")], ["on", T("On")], ["off", T("Off")]], ram = TV.RAM_MB ? (TV.RAM_MB / 1024).toFixed(1).replace(".", TV.lang === "en" ? "." : ",") + " " + T("GB") : "";
         if (TV.ANDROID) rows.push({ label: T("Light Mode"), acc: "chevron",
-            value: TV.pref("lightMode") === "on" ? T("On") : TV.pref("lightMode") === "off" ? T("Off") : T("Automatic") + " · " + (TV.LOW_RAM ? T("On") : T("Off")),
-            desc: T("For a TV or a stick with little memory, or one that lags: Home with 2 catalogs, smaller covers, the playlist refreshed only when nothing plays, the TV guide and the animations off. Automatic: on with 1 GB of memory, off with 2 GB or more.") +
+            value: TV.pref("lightMode") === "on" ? T("On") : TV.pref("lightMode") === "off" ? T("Off") : T("Automatic") + " · " + (TV.AUTO_LIGHT ? T("On") : T("Off")),
+            // (2.1.3) Automatic: a TV of 2.5 GB or less, or one APL TV found slow (js/core.js TV.AUTO_LIGHT)
+            desc: T("For a TV or a stick with little memory, or one that lags: Home with 2 catalogs, smaller covers, the playlist refreshed only when nothing plays, the TV guide and the animations off. Automatic: on for a TV with 2.5 GB of memory or less (a phone or a tablet: 1.5 GB), or a TV found slow; off otherwise.") +
                   (ram ? " " + T("This screen: {ram}.", { ram: ram }) : "") + " " + T("APL TV restarts to apply it."),
             run: function () {
                 var was = TV.pref("lightMode");
@@ -205,7 +215,7 @@
             desc: T("Your channels first on every match, in your order: the first one that shows the match is the one OK plays."), run: function () { push(sportsChannelsPage()); } });
         rows.push({ label: T("Streaming Services"), value: TV.pref("platformRow") === false ? T("Off") : T("On"), acc: "chevron", icon: "film",
             desc: T("Netflix, Prime Video, Disney+ and the others on Home: each one opens its series and movies that your playlists have."), run: function () { push(platformsPage()); } });
-        rows.push(toggleRow(T("Sports Tab"), "sportsTab", T("The Sports tab in the top bar. Off: it goes away, and Sports loads nothing at all."), function () { TV.shell.retab(); }));
+        rows.push(toggleRow(T("Sports Tab"), "sportsTab", ownDesc(T("The Sports tab in the top bar. Off: it goes away, and Sports loads nothing at all.")), function () { TV.shell.retab(); }));
         // #48: the Guide tab can go too; Live TV and the player keep showing what's on
         rows.push(toggleRow(T("Guide Tab"), "guideTab", T("The TV Guide tab in the top bar. Off: it goes away; Live TV and the player still show what's on."), function () { TV.shell.retab(); }));
         rows.push({ label: T("Adult Content"), value: TV.pref("showAdult") ? T("Shown") : T("Hidden"), desc: T("Categories and channels for adults are hidden everywhere."),
@@ -227,6 +237,7 @@
             run: function () { push(hiddenChansPage()); } });
         rows.push(toggleRow(T("Interface Sounds"), "sounds", T("The sounds of APL Launcher when you move and press OK.")));
         rows.push(toggleRow(T("Animations"), "motion", T("Off: everything appears at once."), applyMotion));
+        rows.push(toggleRow(T("Search Suggestions"), "searchSuggest", T("In Search, after each letter the cursor moves to the letter most titles continue with (any language). Off: it stays on the letter you typed.")));
         if (TV.saver) {
             var scr = TV.saver.screen(), sp = TV.pref("screenSaver"), om = TV.pref("oledMode");
             // (2.0) true black, on every screen: on by itself for the OLED screens APL TV knows (the Steam Deck OLED too)
@@ -244,7 +255,7 @@
         rows.push({ label: T("Time Format"), value: TV.pref("timeFormat") === "12" ? "12 h" : "24 h", run: function () { TV.setPref("timeFormat", TV.pref("timeFormat") === "12" ? "24" : "12"); redraw(); } });
         // A list rather than OK going round the languages: each change restarts APL TV
         var LANGUAGES = [["auto", T("Automatic")], ["en", "English"], ["fr", "Français"], ["es", "Español"], ["it", "Italiano"], ["pl", "Polski"], ["pt", "Português (Brasil)"], ["de", "Deutsch"]];
-        rows.push({ label: T("Language"), acc: "chevron", value: { auto: T("Automatic"), en: "English", fr: "Français", es: "Español", it: "Italiano", pl: "Polski", pt: "Português (Brasil)", de: "Deutsch" }[TV.pref("language")] || T("Automatic"), desc: T("APL TV restarts in the new language."),
+        rows.push({ label: T("Language"), acc: "chevron", value: { auto: T("Automatic"), en: "English", fr: "Français", es: "Español", it: "Italiano", pl: "Polski", pt: "Português (Brasil)", de: "Deutsch" }[TV.pref("language")] || T("Automatic"), desc: ownDesc(T("APL TV restarts in the new language.")),
             run: function () {
                 var was = TV.pref("language");
                 choose(T("Language"), "language", LANGUAGES, function () {
@@ -1164,6 +1175,10 @@
             rows.push({ label: T("Username"), value: s.user });
             rows.push({ label: T("Password"), value: "••••••••", secret: true });
             if (s.account && s.account.max) rows.push({ label: T("Screens at Once"), value: String(s.account.max) });
+            // (2.2, #104) its own plots, genres, cast, runtimes, ratings and backdrops first, TMDB's only for what it lacks
+            rows.push({ label: T("Playlist Information First"), value: s.ownInfo ? T("On") : T("Off"),
+                desc: T("On a title's page, an episode and a cover: this playlist's own plot, genres, director, cast, runtime, year, rating and backdrop, TMDB only filling what it lacks. Off: TMDB's first."),
+                run: function () { var on = !s.ownInfo; s.ownInfo = on; D.updateSource(id, { ownInfo: on }); redraw(); } });
         } else if (s.type === "stalker") {
             /* (2.0) both can be typed again here: a portal that refused the MAC said "check your details and try again",
                and this page had no way to change them (the playlist had to be deleted and added again) */
@@ -1232,6 +1247,10 @@
             rows.push({ label: T("How to Add an Addon"), icon: "info", acc: "chevron", desc: T("Step by step: from the catalog, with a link, with an addon's settings."), run: function () { push(stremioGuidePage(id)); } });
             rows.push({ label: T("Your Addons"), value: String((s.addons || []).length), acc: "chevron", desc: T("See, set up, order or remove the addons of your Stremio account, without Stremio's app."), run: function () { push(addonsPage(id)); } });
             rows.push({ label: T("Add an Addon"), icon: "plus", acc: "chevron", desc: T("From Stremio's catalog in a press, or its link pasted from your phone."), run: function () { push(addAddonPage(id)); } });
+            // (2.2, #106) the catalogs of the addons (Cinemeta's Popular, New, Featured…) as chips in Movies and Series
+            rows.push({ label: T("Catalogs in Movies and Series"), value: s.noCatalogs ? T("Off") : T("On"),
+                desc: T("The lists of your addons (Popular, New, Featured, a catalog addon's) in Movies and Series, under Genres. Off: their titles only show in Search."),
+                run: function () { var off = !s.noCatalogs; s.noCatalogs = off; D.updateSource(id, { noCatalogs: off }); loadWithProgress(s, function () { replaceTop(sourcePage(id)); }); } });
             // your debrid service: the torrents of every addon as direct links (stremio.js)
             // (2.0) none of it in the iPhone and iPad App Store build (TV.NO_TORRENTS)
             if (!TV.NO_TORRENTS) {
@@ -1283,6 +1302,10 @@
         if (s.type === "xtream" || s.type === "m3u") rows.push({ label: T("User Agent"), value: s.ua || T("Automatic"), acc: "chevron",
             desc: T("The name APL TV gives your provider's server, for its lists and its streams. Empty: automatic (APL TV tries the names players use if the server refuses it)."),
             run: function (row) { edit(row, { value: s.ua || "", onDone: function (v) { v = String(v || "").trim().slice(0, 200); s.ua = v; D.updateSource(id, { ua: v }); redraw(); } }); } });
+        // (2.1.3, Reddit) the provider's other addresses for the same account (js/data.js nextServer)
+        if (s.type === "xtream" || s.type === "m3u") rows.push({ label: T("Backup Servers"), value: (s.backups || []).length ? String(s.backups.length) : T("None"), acc: "chevron",
+            desc: T("Other addresses your provider gives for the same account. When the server doesn't answer, APL TV tries them one after the other."),
+            run: function () { push(backupsPage(id)); } });
         rows.push({ label: fmtCount(s), desc: s.error || "" });
         rows.push({ label: T("Refresh Now"), icon: "refresh", run: function () {
             // asked for here: a Jellyfin or Emby server that refused the password gets one more try (even when the
@@ -1305,6 +1328,35 @@
             page.onLeave = function () { clearTimeout(again); };
         }
         return page;
+    }
+
+    /* (2.1.3, Reddit) A playlist's backup servers: the one in use checked, each one can be used now or deleted, eight at most */
+    function backupsPage(id) {
+        var s = D.sources().filter(function (x) { return x.id === id; })[0];
+        if (!s) return mainPage();
+        var list = (s.backups || []).slice(), all = D.servers(s), now = D.serverInUse(s), rows = [];
+        function host(u) { return String(u || "").replace(/^https?:\/\//i, "").replace(/^([^\/?#]+).*$/, "$1"); }
+        function save(l) { s.backups = l; D.updateSource(id, { backups: l }); if (l.indexOf(now) < 0 && now !== all[0]) D.useServer(s, all[0]); redraw(); }
+        all.forEach(function (u, i) {
+            rows.push({ label: (i ? T("Backup Server {n}", { n: i }) : T("Main Server")) + (u === now ? "  ✓" : ""), value: host(u), acc: i ? "chevron" : undefined,
+                desc: u === now ? T("In use") : "",
+                run: i ? function () {
+                    TV.menu(host(u), [
+                        { label: T("Use It Now"), run: function () { D.useServer(s, u); TV.toast(T("{name} now uses {server}", { name: s.name, server: host(u) })); redraw(); } },
+                        { label: T("Delete"), danger: true, run: function () { save(list.filter(function (x) { return x !== u; })); } }]);
+                } : function () { if (now !== u) { D.useServer(s, u); redraw(); } } });
+        });
+        if (list.length < 8) rows.push({ label: T("Add a Backup Server"), icon: "plus", acc: "chevron",
+            desc: s.type === "xtream" ? T("Its address, like http://example.com:8080. The same username and password are used.") : T("The playlist's other address (M3U)."),
+            run: function (row) { edit(row, { value: "", url: true, onDone: function (v) {
+                v = String(v || "").trim().slice(0, 400);
+                if (!v) return;
+                if (s.type === "xtream") v = D.normServer(v);
+                else if (!/^https?:\/\//i.test(v)) v = "http://" + v;
+                if (all.indexOf(v) >= 0) { TV.toast(T("This address is already there")); return; }
+                save(list.concat([v]));
+            } }); } });
+        return { title: T("Backup Servers"), icon: "link", desc: s.name, rows: rows, rebuild: function () { return backupsPage(id); } };
     }
 
     function addPage() {
