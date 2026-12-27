@@ -14,12 +14,16 @@
     var scope = "";                 // "": the main search; "live", "movies", "series": the quick search of that tab (only its row)
     /* The one-row keyboard (a to z, left and right only). Up on a letter: the Space and Delete capsule at the end of the field. */
     var kb, acts, spEl, delEl, kbKeys = [], kbIdx = 0, kbDel = false, kbAct = "del", kbLayer = 0, sysKb = false;     // kbDel: on the capsule at the end of the field (Space, Delete); kbAct: which of the two
+    var micEl = null, micKind = "", hearing = null, micUp = null;     // (2.4.2, #150) the microphone (js/mic.js); hearing: the words so far while it listens
     var LAYERS = [
         "abcdefghijklmnopqrstuvwxyz".split(""),
         "0123456789äöüßéèêàçñ".split("")
     ];
     function home() { return realField ? "field" : "kb"; }
     var DEL_SVG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7z"/><path d="M12.5 9.5l5 5M17.5 9.5l-5 5"/></svg>';
+    // the spacebar glyph (an open box, U+2423), an icon like Delete's instead of a label: "Leerzeichen" alone needed the capsule twice as wide
+    // (2.5, PR #146) drawn in one line and as tall as Delete's: its bottom had a gap ("m6 0"), two small corners on the TV
+    var SPACE_SVG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v5h16v-5"/></svg>';
 
     function build() {
         root = TV.$("v-search");
@@ -52,12 +56,109 @@
         if (!realField) {                                                            // a phone types in its own field, no keyboard of ours
             kb = el("div", "search__kb"); root.appendChild(kb);
             // Space and Delete: a glass capsule that floats at the right end of the field, there as soon as the search opens (no room of its own)
-            acts = el("div", "kb1__acts"); spEl = el("div", "kb1__act kb1__act--space", esc(T("Space"))); delEl = el("div", "kb1__act kb1__act--del"); delEl.innerHTML = DEL_SVG;
+            acts = el("div", "kb1__acts"); spEl = el("div", "kb1__act kb1__act--space", SPACE_SVG); delEl = el("div", "kb1__act kb1__act--del"); delEl.innerHTML = DEL_SVG;
             acts.appendChild(spEl); acts.appendChild(delEl); root.appendChild(acts);
         }
         root.appendChild(results);
+        addMic();
         zone = home();
         drawField(); if (kb) drawKb();
+    }
+    /* (2.4.2, #150) The microphone next to the field (js/mic.js), only where the screen has a voice input. Held (OK held,
+       or the mouse or a finger on it), it listens; let go, the words are in the field and searched. A short press listens
+       until you stop speaking. Samsung and LG: their keyboard opens, its microphone the remote's button. */
+    function addMic() {
+        micKind = TV.mic ? TV.mic.kind() : "";
+        if (!micKind) return;
+        micEl = el("div", "search__mic", TV.icon("mic", realField ? 34 : 40));
+        micEl.setAttribute("data-own-touch", "");             // its own press and release (js/touch.js leaves it alone)
+        if (realField) field.appendChild(micEl); else root.appendChild(micEl);
+        root.classList.add("has-mic");
+        var downAt = 0;
+        micEl.addEventListener("pointerdown", function (e) {
+            if (e.button) return;
+            e.preventDefault();
+            if (TV.typingField && TV.typingField()) TV.endTyping();
+            zone = "mic"; kbDel = false; paint();
+            downAt = Date.now();
+            if (micKind === "web") micListen(true);
+        });
+        function up() {
+            if (!downAt) return;
+            var short = Date.now() - downAt < 400;
+            downAt = 0;
+            if (micKind === "web") { if (TV.mic.busy()) TV.mic.release(short); }
+            else micPress();
+        }
+        micEl.addEventListener("pointerup", up);
+        micEl.addEventListener("pointercancel", up);
+        micEl.addEventListener("pointerleave", function () { if (downAt && micKind === "web") up(); });
+    }
+    function dropMic() {
+        if (!micEl) return;
+        if (micEl.parentNode) micEl.parentNode.removeChild(micEl);
+        micEl = null; micKind = "";
+        root.classList.remove("has-mic");
+        if (zone === "mic") zone = home();
+        paint();
+    }
+    // OK on it (or a click): the TV's keyboard with its microphone, Android's listening, or a browser's until the first pause
+    function micPress() {
+        if (micKind === "keyboard") {
+            TV.toast(T("Hold the microphone button of your remote, say what you are looking for, then let go."), true);
+            zone = "field"; tvKeyboard();
+            return;
+        }
+        if (micKind === "web" && TV.mic.busy()) { TV.mic.release(true); return; }
+        micListen(false);
+    }
+    function micListen(hold) {
+        hearing = "";
+        var ok = TV.mic.listen({ hold: hold,
+            onWords: function (w) { if (hearing === null) return; hearing = w; showHeard(); },
+            onEnd: function (text, why) { heard(text, why); } });
+        if (!ok) { hearing = null; TV.toast(T("Voice search is not available here.")); dropMic(); return; }
+        if (micEl) micEl.classList.add("is-on");
+        showHeard();
+    }
+    // OK held on it with the remote (a browser's): it listens until OK is let go
+    function micHeld() {
+        if (micKind !== "web") { micPress(); return; }
+        if (!TV.mic.busy()) micListen(true);
+        if (micUp) global.removeEventListener("keyup", micUp, true);
+        var t = null;
+        micUp = function (e) {
+            if (e.keyCode !== TV.KEY.ENTER) return;
+            clearTimeout(t);
+            // a remote that sends "released, pressed" while it is held: only a release that stays one counts
+            t = setTimeout(function () { global.removeEventListener("keyup", micUp, true); micUp = null; TV.mic.release(false); }, 150);
+        };
+        global.addEventListener("keydown", function again(e) { if (e.keyCode === TV.KEY.ENTER) clearTimeout(t); if (!micUp) global.removeEventListener("keydown", again, true); }, true);
+        global.addEventListener("keyup", micUp, true);
+    }
+    function showHeard() {
+        if (realField) { realField.input.placeholder = hearing !== null ? T("Listening…") : T("Channels, movies, series"); if (hearing !== null) realField.set(hearing); return; }
+        drawField();
+    }
+    // what was said: in the field and searched, the focus on the first result (as a search asked by voice, ask below)
+    function heard(text, why) {
+        hearing = null;
+        if (micEl) micEl.classList.remove("is-on");
+        if (micUp) { global.removeEventListener("keyup", micUp, true); micUp = null; }
+        if (!text) {
+            showHeard(); if (realField) realField.set(query);
+            if (why === "not-allowed") TV.toast(T("The microphone is not allowed for APL TV here."), true);
+            else if (TV.mic.kind() !== micKind) { TV.toast(T("Voice search is not available here.")); dropMic(); }
+            else if (why !== "cancel" && why !== "again" && why !== "aborted") TV.toast(T("Nothing heard. Try again."));
+            return;
+        }
+        query = text.slice(0, 60);
+        showHeard(); drawField();
+        addRecent(query);
+        runSoon.cancel();
+        run();
+        zone = strips.length ? 0 : home();
+        paint();
     }
     function drawKb() {
         kb.innerHTML = "";
@@ -126,8 +227,10 @@
             onCancel: function () { close(); query = before; drawField(); run(); paint(); } });
     }
     function drawField() {
-        if (realField) { if (realField.value() !== query) realField.set(query); return; }
-        field.innerHTML = TV.icon("search", 36) + (scope ? "<em class='search__scope'>" + esc(scope === "live" ? T("Channels") : scope === "movies" ? T("Movies") : T("Series")) + "</em>" : "") + "<span>" + (query ? "<bdi>" + esc(query) + "</bdi>" : "<span class='search__ph'>" + esc(scope ? "" : T("Channels, movies, series")) + "</span>") + "<i class='caret'></i></span>";
+        if (realField) { if (hearing === null && realField.value() !== query) realField.set(query); return; }
+        // (2.4.2, #150) listening: the words as they are said
+        var q = hearing !== null ? hearing : query, ph = hearing !== null ? T("Listening…") : scope ? "" : T("Channels, movies, series");
+        field.innerHTML = TV.icon("search", 36) + (scope ? "<em class='search__scope'>" + esc(scope === "live" ? T("Channels") : scope === "movies" ? T("Movies") : T("Series")) + "</em>" : "") + "<span>" + (q ? "<bdi>" + esc(q) + "</bdi>" : "<span class='search__ph'>" + esc(ph) + "</span>") + "<i class='caret'></i></span>";
     }
     /* A real keyboard (PC, Bluetooth) types into the field too */
     function type(k) {
@@ -147,14 +250,35 @@
         recents = [q].concat(recents.filter(function (x) { return x.toLowerCase() !== q.toLowerCase(); })).slice(0, 12);
         TV.save("recentSearches", recents);
     }
+    /* (2.4, #84) one search forgotten (OK held on it), or all of them (its menu, or Settings > Privacy) */
+    function forgetRecent(q) {
+        recents = q === null ? [] : recents.filter(function (x) { return x !== q; });
+        TV.save("recentSearches", recents);
+    }
+    /* (2.4, #84) a search of before: a magnifier and its words, not a channel's card with a LIVE badge */
+    function recentCard(it) {
+        var c = el("div", "card card--channel card--recent"), art = el("div", "card__art");
+        art.appendChild(el("div", "card__logo card__logo--txt" + (String(it.name).length > 16 ? " is-long" : ""), TV.icon("search", 40) + "<span>" + esc(it.name) + "</span>"));
+        c.appendChild(art);
+        c.appendChild(el("div", "card__cap", esc(it.name)));
+        c._art = function () {};
+        return c;
+    }
+    // (2.4.3) "Find on YouTube": two lines under its magnifier in every language
+    function findCard(it) { var c = recentCard(it), l = c.querySelector(".card__logo"); l.classList.remove("is-long"); l.classList.add("is-find"); return c; }
+    // (2.6) js/ask.js: a sentence rather than a title, and examples before anything is typed
+    function askRow(add, none) {
+        var a = !scope && TV.ask && TV.ask.row(query, none);
+        if (a) add(a.title, a.items, "ask", "ask");
+    }
     function run() {
         ranFor = query;
         resIn.innerHTML = ""; strips = [];
         var my = ++asked;
         function add(title, items, kind, what) {
             if (!items.length) return null;
-            var s = new TV.Strip({ title: title, items: items.slice(), kind: kind === "recent" || kind === "replay" ? "channel" : kind, height: kind === "poster" ? 440 : 290,
-                make: function (it) { return kind === "poster" ? TV.card.poster(it) : kind === "replay" ? replayCard(it) : TV.card.channel(it); } });
+            var s = new TV.Strip({ title: title, items: items.slice(), kind: kind === "recent" || kind === "ask" || kind === "replay" || kind === "youtube" ? "channel" : kind, height: kind === "poster" ? 440 : kind === "podcast" ? (TV.PORTRAIT ? 312 : 370) : 290,
+                make: function (it) { return kind === "ask" ? TV.ask.card(it) : kind === "podcast" ? TV.podcastPages.showCard(it) : kind === "youtube" ? (it.find ? findCard(it) : TV.ytChannels.card(it)) : kind === "poster" ? TV.card.poster(it) : kind === "replay" ? replayCard(it) : kind === "recent" ? recentCard(it) : TV.card.channel(it); } });
             s.kindOf = kind; s.what = what;
             strips.push(s); resIn.appendChild(s.root);
             return s;
@@ -163,6 +287,7 @@
             // nothing typed yet: your last searches, then what is trending in your catalog (2.0)
             if (!query) {
                 add(T("Recent Searches"), recents.map(function (q) { return { id: "rq:" + q, name: q, logo: "" }; }), "recent", "recent");
+                askRow(add);
                 add(T("Trending Movies"), D.itemsIn("movies", "trend").slice(0, 20), "poster", "movies");
                 add(T("Trending Series"), D.itemsIn("series", "trend").slice(0, 20), "poster", "series");
                 if (!strips.length) resIn.innerHTML = "<div class='empty' style='top:110px'><div class='empty__text'>" + esc(T("Type at least two letters.")) + "</div></div>";
@@ -175,9 +300,17 @@
         if (scope) rows = rows.filter(function (x) { return x[3] === scope; });          // the quick search of a tab: its row only
         if (first) rows = rows.filter(function (x) { return x[3] === first; }).concat(rows.filter(function (x) { return x[3] !== first; }));
         rows.forEach(function (x) { add(x[0], x[1], x[2], x[3]); });
-        if (!strips.length) resIn.innerHTML = "<div class='empty' style='top:110px'><div class='empty__text'>" + esc(T("No results for “{q}”", { q: query })) + "</div></div>";
+        var none = !strips.length;
+        askRow(add, none);
+        // (3.0) podcasts with these words in their name: yours and the ones we know, nothing is asked anywhere
+        var pods = !scope && TV.podcasts && TV.pref("podcastsTab") !== false && query.trim().length > 2 ? TV.podcasts.known(query).slice(0, 12) : [];
+        add(T("Podcasts"), pods, "podcast", "podcast");
+        ytRow(add, none && !pods.length);
+        if (none && !strips.length) resIn.innerHTML = "<div class='empty' style='top:110px'><div class='empty__text'>" + esc(T("No results for “{q}”", { q: query })) + "</div></div>";
         TV.epg.ensure(r.live.slice(0, 12));
         remote(my);
+        // (2.4.2) a playlist bigger than this device holds: its saved copy searched too, its titles added when found
+        if (D.searchMore) D.searchMore(query, function () { if (my === asked) run(); });
         // (2.0, #79) the past programmes with a replay on the channels you watch: a Replay row, OK plays it from its start
         if (TV.epg.searchReplay) {
             var seenC = {}, mine = D.recentChannels().concat(D.favChannels()).filter(function (c) { if (seenC[c.id]) return false; seenC[c.id] = 1; return true; });
@@ -186,9 +319,22 @@
                 var empty = resIn.querySelector(".empty");
                 if (empty) empty.parentNode.removeChild(empty);
                 add(T("Replay"), found.map(function (x) { return { id: "rp:" + x.ch.id + ":" + x.p[0], ch: x.ch, p: x.p }; }), "replay", "replay");
+                // YouTube stays the last row (ytRow), the focus on the row it was on
+                var yr = stripOf("youtube"), at = typeof zone === "number" ? strips[zone] : null;
+                if (yr) { strips.splice(strips.indexOf(yr), 1); strips.push(yr); resIn.appendChild(yr.root); if (at) zone = strips.indexOf(at); }
+                noneGone();
                 paint();
             });
         }
+    }
+    /* (2.4.3, #128) YouTube, last: your channels with these words in their name, then "Find on YouTube" (js/ytchannels.js).
+       Nothing is asked to YouTube before OK. Not in a tab's quick search, nor on a kids profile */
+    function noneGone() { var e = resIn.querySelector(".search__none"); if (e) e.parentNode.removeChild(e); }
+    function ytRow(add, none) {
+        if (scope || !TV.ytChannels || !TV.ytChannels.can() || query.trim().length < 3) return;
+        var q = TV.smart.fold(query), hits = TV.ytChannels.mine().filter(function (c) { return TV.smart.fold(c.name).indexOf(q) >= 0; });
+        if (none) resIn.appendChild(el("div", "search__none", esc(T("No results for “{q}”", { q: query }))));
+        add(T("YouTube Channels"), hits.concat([{ id: "ytfind", find: query.trim(), name: T("Find on YouTube"), logo: "" }]), "youtube", "youtube");
     }
     // a past programme of Search's Replay row: the channel's logo, the programme, its day and time
     function replayCard(it) {
@@ -275,9 +421,10 @@
         if (s) { fresh.forEach(function (x) { s.items.push(x); }); s.lazy(); return; }
         var cur = typeof zone === "number" ? strips[zone] : null;
         if (!strips.length) resIn.innerHTML = "";
+        noneGone();
         var ns = new TV.Strip({ title: kind === "series" ? T("Series") : T("Movies"), items: fresh, kind: "poster", height: 440, make: function (it) { return TV.card.poster(it); } });
         ns.kindOf = "poster"; ns.what = kind;
-        function rank(x) { var o = { live: 0, movies: 1, series: 2, replay: 3 }[x.what]; return o === undefined ? 9 : o; }
+        function rank(x) { var o = { live: 0, movies: 1, series: 2, ask: 2.5, replay: 3, podcast: 3.5, youtube: 4 }[x.what]; return o === undefined ? 9 : o; }
         strips.push(ns);
         strips.sort(function (x, y) { return rank(x) - rank(y); });
         var at = strips.indexOf(ns);
@@ -297,6 +444,7 @@
         var si = typeof zone === "number" ? zone : -1;
         strips.forEach(function (s, i) { s.setActive(active && i === si); s.root.classList.toggle("is-above", si >= 0 && i < si); });
         field.classList.toggle("is-focused", zone === "field" && active);
+        if (micEl) micEl.classList.toggle("is-focused", zone === "mic" && active);
         root.classList.toggle("is-results", si >= 0);
         paintKb();
         document.body.classList.toggle("in-results", si >= 0 && visible);
@@ -316,7 +464,16 @@
             /* (2.1.3) Light Mode: once you type, not when Search opens (694,690 titles took 21 s on a TV of 1.4 GB that
                then closed, crash report #123): the keyboard (tvKeyboard) and the search itself make them */
             if (!TV.SMALL) foldSoon = setTimeout(function () { if (visible && D.prefold) D.prefold(); }, 1500); },
-        hide: function () { visible = false; scope = ""; if (D.perfFlush) D.perfFlush(); TV.$("bg").classList.remove("is-dark"); document.body.classList.remove("in-results"); document.body.classList.remove("in-search"); document.body.classList.remove("search-compact"); },
+        // (left for another tab, or by whatever brings you back to Home on its own, such as the idle screen saver):
+        // empty for whoever opens Search next, not the last thing typed here
+        /* (2.5, PR #146) the focus back on the keyboard too: left in the results, it pointed at a row the empty search
+           no longer has, and Search shown again drew it (paint) before enter() put it back. The suggestions made again
+           only when something was typed: passing over the tab costs nothing (show makes them once you stay) */
+        hide: function () { visible = false; clearTimeout(sugSoon);
+            var had = !!(query || scope || first); scope = ""; query = ""; first = "";
+            if (hearing !== null && TV.mic) { TV.mic.cancel(); hearing = null; if (micEl) micEl.classList.remove("is-on"); }      // (2.4.2) left while it listened
+            if (root) { runSoon.cancel(); zone = home(); kbDel = false; drawField(); if (had) { run(); if (results.scrollTop) results.scrollTop = 0; } }
+            if (D.perfFlush) D.perfFlush(); TV.$("bg").classList.remove("is-dark"); document.body.classList.remove("in-results"); document.body.classList.remove("in-search"); document.body.classList.remove("search-compact"); },
         enter: function () { zone = home(); kbDel = false; paint(); },
         blur: function () { paint(); },
         pointAt: function (el) { return TV.pointStrips(strips, el, function (i) { if (zone !== i) { zone = i; paint(); } }); },   // (2.1) js/ui.js
@@ -329,13 +486,17 @@
             // the red and the green key of the remote: Delete and Space, wherever you are on the keyboard
             if (!realField && (code === K.RED || code === K.GREEN) && zone !== "field") { type(code === K.RED ? "del" : "space"); suggest(); return true; }
             if (code === 8) { type("del"); return true; }
-            if (zone === "field") {
+            if (zone === "field" || zone === "mic") {
                 if (code === K.UP) return false;
                 if (code === K.DOWN) { if (realField) { if (strips.length) { zone = 0; TV.sound.tick(); paint(); } else TV.sound.edge(); return true; } zone = "kb"; kbDel = false; TV.sound.tick(); paint(); return true; }
+                // (2.4.2, #150) the microphone at the right of the field
+                if (micEl && code === (zone === "field" ? K.RIGHT : K.LEFT)) { zone = zone === "field" ? "mic" : "field"; TV.sound.tick(); paint(); return true; }
                 return code === K.LEFT || code === K.RIGHT;
             }
             if (zone === "kb") {
                 if (kbDel && (code === K.LEFT || code === K.RIGHT)) {        // Space is left of Delete
+                    // (2.4.2, #150) the microphone is just right of Delete: Right there went nowhere
+                    if (code === K.RIGHT && kbAct === "del" && micEl) { kbDel = false; zone = "mic"; TV.sound.tick(); paint(); return true; }
                     var to = code === K.LEFT ? "space" : "del";
                     if (kbAct === to) TV.sound.edge(); else { kbAct = to; TV.sound.tick(); paintKb(); }
                     return true;
@@ -361,23 +522,37 @@
             if (sysKb) return;
             // the TV's own keyboard stays closed: OK on the field goes to the keys (it opens only when OK is held, see longOk)
             if (zone === "field") { if (realField) realField.focus(); else { zone = "kb"; kbDel = false; TV.sound.tick(); paint(); } return; }
+            if (zone === "mic") { micPress(); return; }
             if (zone === "kb") { kbPress(); return; }
             var s = strips[zone], it = s.current();
             if (!it) return;
             if (s.kindOf === "recent") { query = it.name; drawField(); run(); zone = strips.length ? 0 : "field"; paint(); return; }
+            if (s.kindOf === "ask") { TV.ask.ok(it); return; }
             addRecent(query);
+            if (s.kindOf === "youtube") { if (it.find) TV.ytChannels.search(it.find); else TV.ytChannels.channel(it); return; }
             if (s.kindOf === "replay") { TV.catchup.play(it.ch, it.p); return; }
+            if (s.kindOf === "podcast") { TV.podcastPages.openShow(it); return; }          // (3.0)
             if (s.kindOf === "channel") TV.live.play(it, s.items); else TV.detail.open(it);
         },
         backHandled: function () { if (zone === "kb" && kbDel) { kbDel = false; paint(); return true; } if (zone !== home()) { zone = home(); kbDel = false; paint(); return true; } return false; },
         // in the results (the tab bar hidden): the Back button shows (js/touch.js), it brings the field and the tabs
         // back; with a finger only, a tap there opened the keyboard again and the tabs never came back
         canBack: function () { return typeof zone === "number" && !TV.PHONE; },   // (2.1) a phone: its field is right there
-        canHold: function () { return (zone === "field" && !realField) || typeof zone === "number" && strips[zone] && strips[zone].kindOf !== "replay" && !!strips[zone].current(); },
+        canHold: function () { return (zone === "field" && !realField) || zone === "mic" || typeof zone === "number" && strips[zone] && strips[zone].kindOf !== "replay" && strips[zone].kindOf !== "ask" && strips[zone].kindOf !== "youtube" && strips[zone].kindOf !== "podcast" && !!strips[zone].current(); },
+        // (2.4.2, #150) OK pressed on the microphone: a browser listens at once, the words heard while it is held
+        onHoldStart: function () { if (zone === "mic" && micKind === "web" && !TV.mic.busy()) micListen(true); },
         longOk: function () {
             if (zone === "field") { tvKeyboard(); return; }                 // held on the field: the TV's own keyboard, on purpose
+            if (zone === "mic") { micHeld(); return; }
             var s = strips[zone], it = s && s.current();
             if (!it) return;
+            if (s.kindOf === "recent") {
+                TV.menu(it.name, [
+                    { label: T("Remove from Recent Searches"), icon: "close", run: function () { forgetRecent(it.name); run(); zone = strips.length ? Math.min(zone, strips.length - 1) : home(); paint(); } },
+                    { label: T("Clear Recent Searches"), icon: "trash", run: function () { forgetRecent(null); run(); zone = home(); paint(); } }
+                ]);
+                return;
+            }
             if (s.kindOf === "channel") {
                 var fav = D.isFav(it.id);
                 TV.menu(it.name, [{ label: fav ? T("Remove from Favorites") : T("Add to Favorites"), icon: fav ? "starLine" : "star", run: function () { D.toggleFav(it.id); } },
@@ -411,5 +586,8 @@
         zone = home(); kbDel = false;
     }
     function keyboard() { if (!visible || sysKb || realField) return false; zone = "field"; tvKeyboard(); return true; }
-    TV.search = { ask: ask, scoped: openScoped, keyboard: keyboard, type: function (k) { if (!root) build(); type(k); }, query: function () { return query; } };
+    TV.search = { ask: ask, scoped: openScoped, keyboard: keyboard, type: function (k) { if (!root) build(); type(k); }, query: function () { return query; },
+        // (2.4, #84) Settings > Privacy > Clear Recent Searches
+        recents: function () { return recents.slice(); },
+        clearRecents: function () { forgetRecent(null); if (root && !query) run(); } };
 })(window);

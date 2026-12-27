@@ -55,6 +55,7 @@
         if (kid()) return "";
         try {
             var v = TV.osd && TV.osd.vodNow ? TV.osd.vodNow() : null;
+            if (v && v.item && TV.folders.own(v.item) && !TV.folders.named(v.item)) return "";          // (3.1) a video of this device that TMDB does not know: said to no one
             if (v && v.item) return adult(v.item) || /^(rec|replay):/.test(String(v.item.id)) ? "" : TV.party.label(TV.party.titleOf(v));
             var c = TV.osd && TV.osd.isOpen && TV.osd.isOpen() && TV.osd.current ? TV.osd.current() : null;
             if (c && c.name && !adult(c)) return c.name;
@@ -501,6 +502,7 @@
             return l;
         },
         inviteFor: inviteFor, inviteChannel: inviteChannel, add: addDialog,
+        list: function () { return ready() ? st.friends.slice() : []; },              // (2.5) js/league.js: friends asked to a league
         // a profile deleted (js/ui.js): its card goes from the server, and from its friends' lists
         forget: function (id) { if (TV.account && TV.account.signedIn() && avail !== false) TV.account.call("/v1/friends/forget", { body: { pid: id } }).catch(function () {}); },
         look: function () { return poll(false); },

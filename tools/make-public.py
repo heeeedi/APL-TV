@@ -100,6 +100,11 @@ def main():
     if chr(0x2014) in message or "Co-Authored-By" in message:
         sys.exit("the message has a long dash or a co-author line")
 
+    # (3.4) js/updater.js offers the app itself to who has one older than APP_LAST: a version that does not exist would be offered for ever
+    last = re.search(r'APP_LAST = "([^"]+)"', git("show", "HEAD:app/js/updater.js")).group(1)
+    if tuple(map(int, last.split("."))) > tuple(map(int, o.version.split("."))):
+        sys.exit("js/updater.js says APP_LAST = %s, above %s: write %s there first" % (last, o.version, o.version))
+
     if not o.no_fetch:
         git("fetch", "--quiet", REMOTE, "main")
     base = git("rev-parse", "--verify", "%s/main" % REMOTE).strip()
@@ -121,7 +126,9 @@ def main():
             if p.returncode != 0:
                 sys.exit("%s failed:\n%s" % (cmd[0], p.stderr.strip()))
         git("add", "-u", cwd=tree)
-        git("commit", "--quiet", "-m", "APL TV %s" % o.version, cwd=tree)
+        # (2.4.4) the version already raised and built on this branch: nothing more to commit
+        if git("status", "--porcelain", "-uno", cwd=tree).strip():
+            git("commit", "--quiet", "-m", "APL TV %s" % o.version, cwd=tree)
         release = git("rev-parse", "HEAD", cwd=tree).strip()
     finally:
         git("worktree", "remove", "--force", tree, check=False)

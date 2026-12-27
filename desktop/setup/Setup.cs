@@ -3,6 +3,7 @@
    (%LOCALAPPDATA%\Programs\APL TV: no administrator rights asked), in the Start menu (and on the desktop if wanted),
    and in Settings > Apps with its uninstaller. Playlists and settings (%APPDATA%\APL TV) are never touched: a new
    version installs over the old one and everything is kept.
+   /update: started by APL TV itself (desktop/winupdate.js): installs at once, in a small window, then opens APL TV again.
    Command line (tests, scripted installs): /S quiet, /D=<folder> elsewhere, /noshortcuts, /norun, /shot=<file.png> a
    picture of the window. */
 using System;
@@ -30,8 +31,11 @@ namespace AplTvSetup
         public const string Exe = "apl-tv.exe";
         public const string Uninstaller = "Uninstall APL TV.exe";
         public const string RegKey = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\APL TV";
-        public static bool Fr { get { return CultureInfo.CurrentUICulture.TwoLetterISOLanguageName == "fr"; } }
-        public static string T(string en, string fr) { return Fr ? fr : en; }
+        public static string T(string en, string fr, string zh)
+        {
+            string lang = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName;
+            return lang == "zh" ? zh : lang == "fr" ? fr : en;
+        }
         public static string DefaultDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", Name); } }
         public static string StartMenuLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Programs), Name + ".lnk"); } }
         public static string DesktopLink { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), Name + ".lnk"); } }
@@ -43,11 +47,12 @@ namespace AplTvSetup
         static int Main(string[] args)
         {
             string dir = Info.DefaultDir, shot = null;
-            bool quiet = false, shortcuts = true, run = true;
+            bool quiet = false, shortcuts = true, run = true, update = false;
             foreach (string a in args)
             {
                 if (a == "/S" || a == "/s") quiet = true;
                 else if (a.StartsWith("/D=", StringComparison.OrdinalIgnoreCase)) dir = a.Substring(3).Trim('"');
+                else if (a == "/update") update = true;
                 else if (a == "/noshortcuts") shortcuts = false;
                 else if (a == "/norun") run = false;
                 else if (a.StartsWith("/shot=")) shot = a.Substring(6).Trim('"');
@@ -59,7 +64,7 @@ namespace AplTvSetup
             }
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            var f = new SetupForm(dir, shortcuts, run);
+            var f = new SetupForm(dir, shortcuts, run, update);
             if (shot != null)
             {
                 f.Show(); Application.DoEvents();
@@ -77,45 +82,57 @@ namespace AplTvSetup
         public static void Run(string dir, bool shortcuts, bool desktop, Action<int, string> progress)
         {
             if (progress == null) progress = delegate { };
-            progress(2, Info.T("Closing APL TV…", "Fermeture d'APL TV…"));
-            CloseRunning(dir);
             Directory.CreateDirectory(dir);
+            /* Unpacked beside the version in place first, then put in its place once it is closed: a full disk or a damaged
+               file leaves the version you had as it was */
+            string stage = Path.Combine(dir, ".new");
+            if (Directory.Exists(stage)) Directory.Delete(stage, true);
+            Directory.CreateDirectory(stage);
             var me = Assembly.GetExecutingAssembly();
-            using (var s = me.GetManifestResourceStream("payload.zip"))
+            try
             {
-                if (s == null) throw new Exception("payload missing");
-                using (var zip = new ZipArchive(s, ZipArchiveMode.Read))
+                using (var s = me.GetManifestResourceStream("payload.zip"))
                 {
-                    // the old version's files go first (a file it had and this one has not would stay forever)
-                    string app = Path.Combine(dir, "resources"), locales = Path.Combine(dir, "locales");
-                    if (Directory.Exists(app)) Directory.Delete(app, true);
-                    if (Directory.Exists(locales)) Directory.Delete(locales, true);
-                    int n = zip.Entries.Count, i = 0;
-                    foreach (var e in zip.Entries)
+                    if (s == null) throw new Exception(Info.T("payload missing", "fichiers d’installation manquants", "缺少安装文件"));
+                    using (var zip = new ZipArchive(s, ZipArchiveMode.Read))
                     {
-                        i++;
-                        string rel = e.FullName.Replace('/', '\\');
-                        int cut = rel.IndexOf('\\');
-                        if (cut < 0) continue;
-                        rel = rel.Substring(cut + 1);                       // "APL TV\..." → "..."
-                        if (rel.Length == 0) continue;
-                        string to = Path.GetFullPath(Path.Combine(dir, rel));
-                        if (!to.StartsWith(Path.GetFullPath(dir), StringComparison.OrdinalIgnoreCase)) continue;
-                        if (rel.EndsWith("\\")) { Directory.CreateDirectory(to); continue; }
-                        Directory.CreateDirectory(Path.GetDirectoryName(to));
-                        for (int t = 0; ; t++)
+                        int n = zip.Entries.Count, i = 0;
+                        foreach (var e in zip.Entries)
                         {
-                            try { e.ExtractToFile(to, true); break; }
-                            catch (IOException) { if (t >= 20) throw; Thread.Sleep(250); }   // a file still held by the app that just closed
+                            i++;
+                            string rel = e.FullName.Replace('/', '\\');
+                            int cut = rel.IndexOf('\\');
+                            if (cut < 0) continue;
+                            rel = rel.Substring(cut + 1);                       // "APL TV\..." → "..."
+                            if (rel.Length == 0) continue;
+                            string to = Path.GetFullPath(Path.Combine(stage, rel));
+                            if (!to.StartsWith(Path.GetFullPath(stage), StringComparison.OrdinalIgnoreCase)) continue;
+                            if (rel.EndsWith("\\")) { Directory.CreateDirectory(to); continue; }
+                            Directory.CreateDirectory(Path.GetDirectoryName(to));
+                            e.ExtractToFile(to, true);
+                            progress(2 + 68 * i / n, Info.T("Installing…", "Installation…", "正在安装…"));
                         }
-                        progress(5 + 85 * i / n, Info.T("Installing…", "Installation…"));
                     }
                 }
+                progress(72, Info.T("Closing APL TV…", "Fermeture d'APL TV…", "正在关闭 APL TV…"));
+                CloseRunning(dir);
+                // the old version's files go first (a file it had and this one has not would stay forever)
+                Again(delegate { string d = Path.Combine(dir, "resources"); if (Directory.Exists(d)) Directory.Delete(d, true); });
+                Again(delegate { string d = Path.Combine(dir, "locales"); if (Directory.Exists(d)) Directory.Delete(d, true); });
+                string[] all = Directory.GetFiles(stage, "*", SearchOption.AllDirectories);
+                for (int k = 0; k < all.Length; k++)
+                {
+                    string from = all[k], to = Path.Combine(dir, from.Substring(stage.Length + 1));
+                    Directory.CreateDirectory(Path.GetDirectoryName(to));
+                    Again(delegate { if (File.Exists(to)) File.Delete(to); File.Move(from, to); });
+                    progress(74 + 16 * (k + 1) / all.Length, Info.T("Installing…", "Installation…", "正在安装…"));
+                }
             }
-            // the uninstaller, from this program's second resource
-            using (var u = me.GetManifestResourceStream("uninstall.exe"))
+            finally { try { if (Directory.Exists(stage)) Directory.Delete(stage, true); } catch { } }
+            // the uninstaller, from this program's second resource (not for a copy unpacked by hand)
+            if (shortcuts) using (var u = me.GetManifestResourceStream("uninstall.exe"))
             using (var o = File.Create(Path.Combine(dir, Info.Uninstaller))) u.CopyTo(o);
-            progress(93, Info.T("Adding APL TV to Windows…", "Ajout d'APL TV à Windows…"));
+            progress(93, Info.T("Adding APL TV to Windows…", "Ajout d'APL TV à Windows…", "正在将 APL TV 添加到 Windows…"));
             string exe = Path.Combine(dir, Info.Exe);
             if (shortcuts)
             {
@@ -123,7 +140,19 @@ namespace AplTvSetup
                 if (desktop) Shortcut(Info.DesktopLink, exe, dir);
                 Register(dir, exe);
             }
-            progress(100, Info.T("APL TV is installed.", "APL TV est installé."));
+            progress(100, Info.T("APL TV is installed.", "APL TV est installé.", "APL TV 已安装。"));
+        }
+
+        // a file still held by the app that just closed: again, for 10 seconds
+        static void Again(Action a)
+        {
+            for (int t = 0; ; t++)
+            {
+                try { a(); return; }
+                catch (IOException) { if (t >= 40) throw; }
+                catch (UnauthorizedAccessException) { if (t >= 40) throw; }
+                Thread.Sleep(250);
+            }
         }
 
         /* A running APL TV (its files cannot be replaced): asked to close as a person would (its window), then stopped */
@@ -180,15 +209,16 @@ namespace AplTvSetup
 
     class SetupForm : Form
     {
-        readonly string dir; readonly bool shortcuts, runAfter;
+        readonly string dir; readonly bool shortcuts, runAfter, update;
         readonly Button go; readonly CheckBox desk; readonly Label status; readonly ProgressBar bar; readonly Image logo;
         public bool Done;
         bool working;
 
-        public SetupForm(string dir, bool shortcuts, bool runAfter)
+        public SetupForm(string dir, bool shortcuts, bool runAfter, bool update)
         {
+            this.update = update;
             this.dir = dir; this.shortcuts = shortcuts; this.runAfter = runAfter;
-            Text = Info.T("Install APL TV", "Installer APL TV");
+            Text = Info.T("Install APL TV", "Installer APL TV", "安装 APL TV");
             FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
             AutoScaleMode = AutoScaleMode.Dpi; AutoScaleDimensions = new SizeF(96F, 96F);
@@ -199,17 +229,18 @@ namespace AplTvSetup
             using (var s = Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png")) if (s != null) logo = Image.FromStream(s);
 
             var title = new Label { Text = "APL TV", Font = new Font("Segoe UI Semibold", 22F), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(0, 150, 520, 44) };
-            var sub = new Label { Text = Info.T("Your playlists, live TV, the guide, movies and series.", "Tes playlists, la TV en direct, le guide, les films et les séries."), ForeColor = Color.FromArgb(170, 176, 190), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(20, 196, 480, 24) };
-            var ver = new Label { Text = Info.T("Version ", "Version ") + AppVersion.Text, ForeColor = Color.FromArgb(120, 126, 140), Font = new Font("Segoe UI", 8.5F), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(20, 220, 480, 20) };
-            desk = new CheckBox { Text = Info.T("Also put APL TV on the desktop", "Mettre aussi APL TV sur le Bureau"), Checked = true, AutoSize = true, Location = new Point(150, 256), ForeColor = Color.FromArgb(200, 204, 214), Visible = shortcuts };
-            go = new Button { Text = Info.T("Install", "Installer"), Bounds = new Rectangle(160, 292, 200, 44), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(10, 132, 255), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11.5F), Cursor = Cursors.Hand };
+            var sub = new Label { Text = Info.T("Your playlists, live TV, the guide, movies and series.", "Tes playlists, la TV en direct, le guide, les films et les séries.", "播放列表、电视直播、节目指南、电影和剧集。"), ForeColor = Color.FromArgb(170, 176, 190), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(20, 196, 480, 24) };
+            var ver = new Label { Text = Info.T("Version ", "Version ", "版本 ") + AppVersion.Text, ForeColor = Color.FromArgb(120, 126, 140), Font = new Font("Segoe UI", 8.5F), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(20, 220, 480, 20) };
+            desk = new CheckBox { Text = Info.T("Also put APL TV on the desktop", "Mettre aussi APL TV sur le Bureau", "在桌面上创建 APL TV 快捷方式"), Checked = true, AutoSize = true, Location = new Point(150, 256), ForeColor = Color.FromArgb(200, 204, 214), Visible = shortcuts };
+            go = new Button { Text = Info.T("Install", "Installer", "安装"), Bounds = new Rectangle(160, 292, 200, 44), FlatStyle = FlatStyle.Flat, BackColor = Color.FromArgb(10, 132, 255), ForeColor = Color.White, Font = new Font("Segoe UI Semibold", 11.5F), Cursor = Cursors.Hand };
             go.FlatAppearance.BorderSize = 0;
             go.Click += delegate { if (Done) { Launch(); Close(); } else Start(); };
             bar = new ProgressBar { Bounds = new Rectangle(60, 300, 400, 8), Visible = false };
-            status = new Label { Text = Info.T("Your playlists and settings are kept.", "Tes playlists et tes réglages sont gardés."), ForeColor = Color.FromArgb(140, 146, 160), Font = new Font("Segoe UI", 8.5F), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(20, 350, 480, 34) };
+            status = new Label { Text = Info.T("Your playlists and settings are kept.", "Tes playlists et tes réglages sont gardés.", "将保留你的播放列表和设置。"), ForeColor = Color.FromArgb(140, 146, 160), Font = new Font("Segoe UI", 8.5F), AutoSize = false, TextAlign = ContentAlignment.MiddleCenter, Bounds = new Rectangle(20, 350, 480, 34) };
             Controls.AddRange(new Control[] { title, sub, ver, desk, go, bar, status });
             // (not the form's AcceptButton: Windows then draws a white frame around it)
-            if (File.Exists(Path.Combine(dir, Info.Exe))) go.Text = Info.T("Update", "Mettre à jour");
+            if (File.Exists(Path.Combine(dir, Info.Exe))) go.Text = Info.T("Update", "Mettre à jour", "更新");
+            if (update) { desk.Checked = false; go.Visible = false; desk.Visible = false; Shown += delegate { Start(); }; }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -247,17 +278,18 @@ namespace AplTvSetup
                     BeginInvoke((Action)delegate
                     {
                         Done = true; bar.Visible = false; go.Visible = true;
-                        go.Text = Info.T("Open APL TV", "Ouvrir APL TV");
-                        status.Text = Info.T("APL TV is installed. You will find it in the Start menu.", "APL TV est installé. Tu le trouveras dans le menu Démarrer.");
-                        if (!runAfter) go.Text = Info.T("Close", "Fermer");
+                        go.Text = Info.T("Open APL TV", "Ouvrir APL TV", "打开 APL TV");
+                        status.Text = Info.T("APL TV is installed. You will find it in the Start menu.", "APL TV est installé. Tu le trouveras dans le menu Démarrer.", "APL TV 已安装，可从开始菜单打开。");
+                        if (!runAfter) go.Text = Info.T("Close", "Fermer", "关闭");
+                        if (update) { Launch(); Close(); }
                     });
                 }
                 catch (Exception ex)
                 {
                     BeginInvoke((Action)delegate
                     {
-                        working = false; bar.Visible = false; go.Visible = true; go.Text = Info.T("Try Again", "Réessayer");
-                        status.Text = Info.T("Could not install: ", "Installation impossible : ") + ex.Message;
+                        working = false; bar.Visible = false; go.Visible = true; go.Text = Info.T("Try Again", "Réessayer", "重试");
+                        status.Text = Info.T("Could not install: ", "Installation impossible : ", "安装失败：") + ex.Message;
                     });
                 }
             });

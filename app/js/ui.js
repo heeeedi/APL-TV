@@ -13,10 +13,10 @@
     var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t;
 
     /* ---------- backdrop ---------- */
-    var bgFlip = false, bgUrl = "", bgTimer = null, bgDark = false;
+    var bgFlip = false, bgUrl = "", bgTimer = null, bgDark = false, bgDrop = null;
     /* (2.0) A phone: the backdrop's shade is baked into its picture (one layer to draw instead of four: the screen's
        own backdrop, two pictures crossfading and the shade over them); a smaller picture, the shade hiding its detail */
-    var SHADE = "linear-gradient(90deg, rgba(6,7,11,0.92) 0%, rgba(6,7,11,0.70) 35%, rgba(6,7,11,0.15) 70%, rgba(6,7,11,0.05) 100%), " +
+    var SHADE = "linear-gradient(" + (TV.RTL ? 270 : 90) + "deg, rgba(6,7,11,0.92) 0%, rgba(6,7,11,0.70) 35%, rgba(6,7,11,0.15) 70%, rgba(6,7,11,0.05) 100%), " +
                 "linear-gradient(180deg, rgba(6,7,11,0.35) 0%, rgba(6,7,11,0) 22%, rgba(6,7,11,0) 50%, rgba(6,7,11,0.85) 78%, #06070b 100%)";
     var SHADE_DARK = "linear-gradient(180deg, rgba(10,13,20,0.55) 0%, rgba(10,13,20,0.72) 50%, rgba(10,13,20,0.86) 100%)";
     /* (iPhone 08/12) upright, the picture is a banner at the top (css/tv2.css .is-portrait .bg__img), at its own shape: the
@@ -30,9 +30,13 @@
     }
     // turned: the picture on screen takes the shade of its new shape
     if (TV.turned) TV.turned(function () { var on = TV.$(bgFlip ? "bgImgB" : "bgImgA"); if (on && bgUrl && on.classList.contains("is-on")) on.style.backgroundImage = bgPicture(bgUrl); });
+    // (2.6) the rows of Home and of a library: the one you are on comes to the top, the one before is quite out (it was cut in two there)
+    TV.rowTop = function () { return TV.worlds && TV.worlds.on() ? 92 : 44; };
     /* rest: a picture that follows the remote closely (js/home.js, the title preview): shown once no key has come for
-       that many ms, with a short fade (css/tv2.css .bg.is-quick); without it, the slow cross-fade 380 ms after the last key */
-    TV.bg = function (url, mode, rest) {
+       that many ms, with a short fade (css/tv2.css .bg.is-quick) */
+    // soon (2.6): the picture goes with words that arrive now (the banner's, a row you come back to): it does not wait for the remote
+    TV.bg = function (url, mode, soon, rest) {
+        var calm = rest || (soon ? 60 : 380);
         url = TV.sized(url, TV.PHONE ? "w780" : "w1280");
         var b = TV.$("bg"), dark = mode === "dark";
         b.classList.toggle("is-dark", dark);
@@ -41,14 +45,17 @@
             var on = TV.$(bgFlip ? "bgImgB" : "bgImgA");         // the picture on screen: its shade follows
             if (bgUrl && on.classList.contains("is-on")) on.style.backgroundImage = bgPicture(bgUrl);
         }
+        if (TV.worlds && !document.body.classList.contains("in-rows")) TV.worlds.light(url);             // (2.6) the film's light on a theme's hall
         if (url === bgUrl) return;
+        // under a theme the rows and the grids are in the lobby: their pictures are not seen. The banner's stays, and is there when you come back up
+        if (!TV.PHONE && TV.worlds && TV.worlds.on() && (dark || document.body.classList.contains("in-rows"))) return;
         bgUrl = url;
         TV.uncalm(bgTimer);
         b.classList.toggle("is-quick", !!rest);
-        function calmly(fn) { if (rest && Date.now() - TV.keyAt >= rest) { fn(); return null; } return TV.calm(fn, rest || 380); }
+        function calmly(fn, now) { if (rest && Date.now() - TV.keyAt >= rest) { fn(); return null; } return TV.calm(fn, now ? 0 : calm); }
         bgTimer = calmly(function () {
             var a = TV.$(bgFlip ? "bgImgA" : "bgImgB"), o = TV.$(bgFlip ? "bgImgB" : "bgImgA");
-            if (!url) { a.classList.remove("is-on"); o.classList.remove("is-on"); b.classList.remove("has-img"); return; }
+            if (!url) { clearTimeout(bgDrop); a.classList.remove("is-on"); o.classList.remove("is-on"); b.classList.remove("has-img"); return; }
             var im = new Image();
             im.onload = function () {
                 var swap = function () {
@@ -57,15 +64,20 @@
                         if (bgUrl !== url) return;
                         if (TV.mark) TV.mark("bg");
                         a.style.backgroundImage = bgPicture(url);
-                        a.classList.add("is-on"); o.classList.remove("is-on");
+                        /* (2.6) only one of the two fades, over the other: the one on top comes in, or goes out. Both at once let
+                           the dark behind them through, half-way */
+                        clearTimeout(bgDrop);
+                        if (a.id === "bgImgB" && o.classList.contains("is-on")) { a.classList.add("is-on"); bgDrop = setTimeout(function () { o.classList.remove("is-on"); }, 480); }
+                        else { a.classList.toggle("is-under", o.classList.contains("is-on")); void a.offsetWidth; a.classList.add("is-on"); o.classList.remove("is-on"); }
                         b.classList.add("has-img");
+                        if (TV.motion && !TV.PORTRAIT) TV.motion.settle(a);       // (2.6) it comes to rest (a phone's banner drifts already)
                         bgFlip = !bgFlip;
                     });
                 };
                 if (im.decode) im.decode().then(swap, swap); else swap();
             };
             im.src = url;
-        });
+        }, !url);                         // (2.6) no picture: gone with the page it was behind
     };
 
     /* (2.1) A phone or a tablet (TV.NATIVE): a list scrolls with the phone's own scrolling, its glide and its bounce,
@@ -229,7 +241,7 @@
                       function (el) { var i = self.active ? natIndex(self.cards, el) : -1; if (i < 0) return false; if (i !== self.index) self.focus(i); return true; });
         } else this.clip._tscroll = this.inner._tscroll = this.touchScroll();  // (2.0) js/touch.js
     }
-    HList.prototype.at = function (v) { return (this.vert ? "translateY(" : "translateX(") + (-v) + "px)"; };
+    HList.prototype.at = function (v) { return this.vert ? "translateY(" + (-v) + "px)" : TV.tx(-v, this.clip); };
     HList.prototype.set = function (items, index) {
         this.items = items || []; this.index = TV.clamp(index || 0, 0, Math.max(0, this.items.length - 1));
         this.inner.innerHTML = ""; this.cards = {}; this.marked = -1;
@@ -283,7 +295,7 @@
         if (prune) for (var k in this.cards) { var i = +k; if (i < first || i >= last) { this.inner.removeChild(this.cards[k]); delete this.cards[k]; if (i === this.marked) this.marked = -1; } }
         for (var j = first; j < last; j++) if (!this.cards[j]) {
             var c = this.render(this.items[j], j);
-            c.style.left = this.vert ? "" : (j * this.step) + "px";
+            TV.start(c, this.vert ? "" : (j * this.step) + "px");
             c.style.top = this.vert ? (j * this.step) + "px" : "";
             this.cards[j] = c; this.inner.appendChild(c);
             if (j === this.index && this.active) { c.classList.add("is-focused"); this.marked = j; }
@@ -348,6 +360,7 @@
         this.onFocus = opts.onFocus || function () {};
         this.onSelect = opts.onSelect || function () {};
         this.onLong = opts.onLong || null;
+        this.onEnd = opts.onEnd || null;
         this.index = 0; this.scroll = 0; this.active = false;
         /* (2.0, iPhone 08/12) a phone held upright: the rows in its 760 (TV.PW), from the page's margin, closer together */
         var tall = TV.PORTRAIT;
@@ -365,11 +378,12 @@
             if (self0._rw === undefined || self0._rwAt !== TV.fitN) { var ow = self0.root.offsetWidth || 0; if (!ow) return fixedW; self0._rw = Math.max(fixedW, ow); self0._rwAt = TV.fitN; }
             return self0._rw;
         } });
-        if (opts.title) this.root.appendChild(el("div", "row__title", esc(opts.title) + (opts.sub ? " <small>" + esc(opts.sub) + "</small>" : "")));
+        // (2.4) the title in a span: without flex gap (Tizen 4.0 to 6.0) a bare text got no margin, its count touched it
+        if (opts.title) this.root.appendChild(el("div", "row__title", "<span>" + esc(opts.title) + "</span>" + (opts.sub ? " <small>" + esc(opts.sub) + "</small>" : "")));
         this.clipEl = el("div", "row__clip");
         this.clipEl.style.setProperty("--row-h", (opts.height || 300) + "px");
         this.strip = el("div", "row__strip");
-        this.strip.style.left = this.left + "px";
+        TV.start(this.strip, this.left + "px");
         this.clipEl.appendChild(this.strip);
         this.root.appendChild(this.clipEl);
         this.cards = [];
@@ -379,7 +393,7 @@
         this.nat = !!TV.NATIVE;
         if (this.nat) {
             // (2.1) a phone: the row scrolls itself; its next cards are made as they come, and its end keeps the margin
-            this.strip.style.paddingRight = this.left + "px";
+            this.strip.style[TV.RTL ? "paddingLeft" : "paddingRight"] = this.left + "px";
             var ts = this.touchScroll();
             natScroll(this.clipEl, "x", function (x) { ts.set(x); }, function () { ts.settle(); },
                       function (el) { if (!self.active) return false; for (var i = 0; i < self.cards.length; i++) if (self.cards[i].contains(el)) { if (i !== self.index) self.focus(i); return true; } return false; });
@@ -392,10 +406,19 @@
     };
     /* Cards are made as the row is scrolled: a Home with 15 rows does not make 400 cards at once */
     Strip.prototype.grow = function (upTo) {
+        // (3.0, #159) onEnd: a row whose next items are asked for as its end comes near (js/ytchannels.js)
+        if (this.onEnd && this.cards.length && upTo >= this.items.length) this.onEnd(this);
         for (var i = this.cards.length; i < Math.min(this.items.length, upTo); i++) {
             var c = this.make(this.items[i], i);
             this.cards.push(c); this.strip.appendChild(c);
         }
+    };
+    // items put after the last one, their count beside the row's title; the focus and the place stay
+    Strip.prototype.add = function (list, sub) {
+        for (var i = 0; i < list.length; i++) this.items.push(list[i]);
+        var n = this.root.querySelector(".row__title small");
+        if (n && sub !== undefined) n.textContent = sub;
+        if (list.length) { this.grow(Math.max(this.index + 9, this.cards.length + 6)); this.lazy(); }
     };
     Strip.prototype.cardW = function () {         // measured once: reading it on every press made the screen lay out again
         if (!this._cw && this.cards[0]) this._cw = this.cards[0].offsetWidth;
@@ -429,7 +452,7 @@
             if (this.pin && !silent) this.scroll = x;      // (js/home.js, the title preview) the card you are on always first on the left
             if (x - this.scroll + w > right) this.scroll = x + w - right;
             if (x - this.scroll < 0) this.scroll = x;
-            this.strip.style.transform = "translateX(" + (-this.scroll) + "px)";
+            this.strip.style.transform = TV.tx(-this.scroll, this.strip);
         }
         this.lazy();
         if (!silent) this.onFocus(i, this.items[i], c);
@@ -466,7 +489,7 @@
                 var i = keep ? self.index : TV.clamp(self.index, Math.max(0, lo), Math.min(self.cards.length - 1, Math.max(lo, hi)));
                 self.scroll = x;
                 if (i !== self.index) self.focus(i, true);           // in sight: focus() leaves the row where it is
-                if (!self.nat) self.strip.style.transform = "translateX(" + (-x) + "px)";
+                if (!self.nat) self.strip.style.transform = TV.tx(-x, self.strip);
                 self.lazy();
             },
             prepare: function (a, b) {
@@ -531,9 +554,8 @@
     Grid.prototype.draw = function () {
         var row = Math.floor(this.index / this.cols), y = row * this.ch;
         if (!this.nat && !this.free) {                     // (a phone: where the finger left it; the mouse: below)
-            if (y - this.scroll > this.viewH - this.ch * 1.1) this.scroll = y - this.viewH + this.ch * 1.1;
-            if (y - this.scroll < 0) this.scroll = y;
-            this.scroll = Math.max(0, this.scroll);
+            // (2.6) whole rows: the one you are on at the top, the last ones together at the end (the row above was cut in two)
+            this.scroll = Math.max(0, Math.min(y, (Math.ceil(this.items.length / this.cols) - Math.max(1, Math.floor(this.viewH / this.ch))) * this.ch));
         }
         /* The rows on screen are made now; the spare rows above and below a moment later, once the move is drawn */
         var viewH = this.nat ? Math.max(this.natH || 0, this.viewH) : this.viewH;
@@ -546,6 +568,7 @@
         if (this.cards[this.marked]) this.cards[this.marked].classList.remove("is-focused");
         if (this.cards[this.index]) this.cards[this.index].classList.toggle("is-focused", this.active);
         this.marked = this.index;
+        if (TV.openCard) TV.openCard.moved(this, this.cards[this.index]);      // (3.0) js/opencard.js: its card made again
         if (!this.nat) this.inner.style.transform = "translateY(" + (-this.scroll) + "px)";
         // (2.1) told where the grid is and which way it went (js/vod.js: a phone's categories go away going down)
         if (this.onScroll && this.scroll !== this._sAt) { var d = this.scroll - (this._sAt || 0); this._sAt = this.scroll; this.onScroll(this.scroll, d); }
@@ -573,7 +596,7 @@
             if (!c) {
                 c = this.make(this.items[i], i);
                 c.style.position = "absolute";
-                c.style.left = (i % this.cols) * this.cw + "px";
+                TV.start(c, (i % this.cols) * this.cw + "px");
                 c.style.top = Math.floor(i / this.cols) * this.ch + "px";
                 this.inner.appendChild(c);
                 if (c._art) c._art();
@@ -679,36 +702,63 @@
         url = TV.sized(url, size || "w342");
         return function () {
             if (!url) { if (onFail) onFail(); return; }
+            // (2.4, #136) the picture kept on this screen (js/imgcache.js), else downloaded once and kept for the next time
+            if (TV.imgcache && TV.imgcache.on()) TV.imgcache.get(url, function (blob, hit, keepIt) { load(blob, keepIt); });
+            else load(null);
+        };
+        function load(blob, keepIt) {
             var im = new Image(), tm = url.indexOf("image.tmdb.org") >= 0;
-            im.onerror = function () { if (tm) tmdbPics.bad++; if (onFail) onFail(); };
+            function free() {}            // (2.4.2, #149) a blob: picture is js/imgcache.js's, kept for the next card that shows it
+            im.onerror = function () { free(); if (blob) { load(null); return; } if (tm) tmdbPics.bad++; if (onFail) onFail(); };
             im.onload = function () {
                 // a provider's "no picture" image (a few pixels, or a tiny logo) counts as no cover
-                if (im.naturalWidth < 60 || im.naturalHeight < 60) { if (onFail) onFail(); return; }
+                if (im.naturalWidth < 60 || im.naturalHeight < 60) { free(); if (onFail) onFail(); return; }
                 if (tm) tmdbPics.ok++;
-                if (keep && !keep()) return;
+                if (keepIt) keepIt();
+                if (keep && !keep()) { free(); return; }
                 if (TV.DEV) {
                     var st = TV._artStats = TV._artStats || { n: 0, w: 0, big: 0, tmdb: 0, max: 0 };
                     st.n++; st.w += im.naturalWidth; if (im.naturalWidth > 400) st.big++; if (url.indexOf("image.tmdb.org") >= 0) st.tmdb++; if (im.naturalWidth > st.max) st.max = im.naturalWidth;
                     if (st.n % 40 === 0) TV.log("art stats: " + st.n + " pictures, average width " + Math.round(st.w / st.n) + " px, wider than 400: " + st.big + ", widest " + st.max + ", from TMDB: " + st.tmdb);
                 }
-                var go = function () { TV.later(function () { putArt(node, im); }); };
+                var go = function () { TV.later(function () { putArt(node, im); free(); }); };
                 if (im.decode) im.decode().then(go, go); else go();
             };
-            im.src = url;
-        };
+            im.src = blob || url;
+        }
     }
     /* (2.1.3, #111) A cover's TMDB poster: the title's own, then its others (TV.meta.posters: your language, English,
        without words), until one loads. Those others are not asked when no TMDB picture has loaded on this screen and
        several did not (a network that blocks TMDB's pictures: asking more would change nothing) */
-    function tmdbPoster(node, item, m, keep) {
+    /* (2.4.4, #149) The covers' addresses that gave no picture (the provider's own, gone or never answering): kept three
+       days, so that a page opened again goes straight to TMDB's cover. Each visit waited 5 to 10 s for the same dead
+       address before, and only those covers stayed empty meanwhile. */
+    var deadArt = {}, deadDirty = null, DEAD_FOR = 3 * 86400000;
+    function artKey(u) { var h = 0, s = String(u); for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return String(h); }
+    function isDead(u) { var at = u && deadArt[artKey(u)]; return !!at && Date.now() - at < DEAD_FOR; }
+    function markDead(u, off) {
+        var k = artKey(u);
+        if (off ? !deadArt[k] : deadArt[k]) return;
+        if (off) delete deadArt[k]; else deadArt[k] = Date.now();
+        clearTimeout(deadDirty);
+        deadDirty = setTimeout(function () {
+            var l = Object.keys(deadArt);
+            if (l.length > 3000) l.sort(function (a, b) { return deadArt[a] - deadArt[b]; }).slice(0, l.length - 2500).forEach(function (x) { delete deadArt[x]; });
+            if (TV.idb) TV.idb.set("deadArt", deadArt);
+        }, 3000);
+    }
+    if (TV.idb) TV.idb.get("deadArt").then(function (m) { if (m) Object.keys(m).forEach(function (k) { if (!deadArt[k] && Date.now() - m[k] < DEAD_FOR) deadArt[k] = m[k]; }); }, function () {});
+    function tmdbPoster(node, item, m, keep, none) {
         var tried = {};
         function more() {
-            if (!m.tmdbId || !keep(true) || (!tmdbPics.ok && tmdbPics.bad >= 6)) return;
+            if (!keep(true)) return;
+            if (!m.tmdbId || (!tmdbPics.ok && tmdbPics.bad >= 6)) { if (none) none(); return; }
             TV.meta.posters(item, m).then(function (list) {
                 var i = 0;
                 (function next() {
                     while (i < list.length && tried[list[i]]) i++;
-                    if (i >= list.length || !keep(true)) return;
+                    if (!keep(true)) return;
+                    if (i >= list.length) { if (none) none(); return; }
                     tried[list[i]] = 1;
                     artLoader(node, list[i++], null, next, keep)();
                 })();
@@ -717,6 +767,32 @@
         if (m.poster) { tried[m.poster] = 1; artLoader(node, m.poster, null, more, keep)(); }
         else more();
     }
+    // (2.4.7, #169) the next episode of a series you had finished: new since then, or simply next
+    function upNextWord(r) { return r.isNew === "season" ? T("New Season") : r.isNew ? T("New Episode") : T("Up Next"); }
+    /* (2.0) "Watched", plain to see at the bottom of a cover. (2.5.5, #189) A series says more: Completed (it is over and you saw
+       it all), Up to Date (you saw all there is, more may come), New Season or New Episode (your playlist has it now), or the
+       episode you are at with a bar of what you watched. Settings > Display > Appearance > Watch Status turns them off */
+    function seenMark(item, r) {
+        var out = { mark: null, bar: 0, fresh: false }, st, w, bar;
+        if (TV.pref("coverMarks") === false) return out;
+        function badge(cls, icon, text) { return el("div", "card__seen" + cls, TV.icon(icon, 20) + "<span>" + esc(text) + "</span>"); }
+        if (item.kind === "movie") {
+            if (TV.data.watched(item)) out.mark = badge("", "check", T("Watched"));
+            else if (r && r.dur) out.bar = r.pos / r.dur;
+            return out;
+        }
+        st = item.kind === "series" ? TV.data.seriesState(item) : null;
+        if (!st) return out;
+        if (st.st === "new") { out.fresh = true; out.mark = badge(" card__seen--new", "star", st.season ? T("New Season") : T("New Episode")); }
+        else if (st.st === "done") out.mark = st.ended ? badge("", "check", T("Completed")) : badge(" card__seen--all", "check", T("Up to Date"));
+        else {
+            w = st.ep ? String(st.ep).replace(/\s+/, " ") : "";
+            if (w) out.mark = badge(" card__seen--ep", st.next ? "play" : "eye", w);
+            if (st.of && st.n) { bar = Math.min(1, st.n / st.of); out.bar = Math.max(0.04, bar); if (out.mark) out.mark.classList.add("is-up"); }
+        }
+        return out;
+    }
+    function barOf(p) { var b = el("div", "card__bar"); b.innerHTML = "<i style='width:" + Math.round(100 * p) + "%'></i>"; return b; }
     TV.card = {
         poster: function (item) {
             var c = el("div", "card card--poster"), art = el("div", "card__art");
@@ -727,32 +803,41 @@
             c.appendChild(el("div", "card__cap", esc(item.title || item.name)));
             var sub = el("div", "card__sub", item.year ? String(item.year) : "");
             c.appendChild(sub);
-            var r = TV.data.resumeOf(item.id), epAt = r && r.series && /^\S{1,2}\d+\s*\S{1,2}\d+/.exec(r.epLabel || "");
-            /* (2.0) "Watched", plain to see at the bottom of the cover: a movie seen, a series seen to its last
-               episode; a series under way shows the episode it is at */
-            if (item.kind === "movie" ? TV.data.watched(item) : (item.kind === "series" && r && r.series && r.done && !r.upNext))
-                art.appendChild(el("div", "card__seen", TV.icon("check", 20) + "<span>" + esc(T("Watched")) + "</span>"));
-            else if (item.kind === "series" && epAt) art.appendChild(el("div", "card__seen card__seen--ep", TV.icon(r.upNext ? "play" : "eye", 18) + "<span>" + esc(epAt[0].replace(/\s+/, " ")) + "</span>"));
-            else if (r && r.dur && item.kind === "movie") { var b = el("div", "card__bar"); b.innerHTML = "<i style='width:" + Math.round(100 * r.pos / r.dur) + "%'></i>"; art.appendChild(b); }
-            var tags = TV.card.tags(item);
+            var mk = seenMark(item, TV.data.resumeOf(item.id));
+            if (mk.bar) art.appendChild(barOf(mk.bar));
+            if (mk.mark) art.appendChild(mk.mark);
+            var tags = TV.card.tags(item, null, mk.fresh);
             if (tags) art.insertBefore(tags, rate);      // before the IMDb mark, which steps down for "New Episode" (css/tv2.css)
             // (2.2, #104) Playlist Information First: the playlist's rating with its own mark, never TMDB's as IMDb
             var ownRate = item.rating > 0 && TV.data.ownInfo && TV.data.ownInfo(item);
             if (ownRate) rate.innerHTML = "<span class='imdb'><b>★</b><span>" + TV.meta.fmt(item.rating) + "</span></span>";
             c._art = function () {
-                /* The provider's cover first; if it is missing, broken or still not there after 10 s (a server that does
-                   not answer), TMDB's, then TMDB's others (#111: covers stayed empty with their title, TMDB's poster
+                /* The provider's cover first; if it is missing, broken or still not there after 5 s (a server that does
+                   not answer; (2.4.4, #149) and known so from another time: markDead), TMDB's, then TMDB's others (#111: covers stayed empty with their title, TMDB's poster
                    missing or not loading). The first picture that comes stays. */
-                var found = null, failed = !item.poster, swapped = false, shown = false;
+                var dead = isDead(item.poster), found = null, failed = !item.poster || dead, swapped = false, shown = false;
+                /* (2.5.3, #188) the playlist's cover is Quebec's, or in another language than yours: TMDB's right one, in its
+                   place at once when it is known, else over it; its own again if that one does not load */
+                var wrong = TV.meta.enabled() && TV.meta.wrongCover(item, TV.meta.known(item));
                 function keep(peek) { if (shown) return false; if (!peek) shown = true; return true; }
-                function fromTmdb() { if (failed && found && !swapped && !shown) { swapped = true; tmdbPoster(art, item, found, keep); } }
-                if (item.poster) {
-                    artLoader(art, item.poster, null, function () { failed = true; fromTmdb(); }, keep)();
-                    setTimeout(function () { if (!shown && !failed && c.parentNode) { failed = true; fromTmdb(); } }, 10000);
+                function own() { artLoader(art, item.poster, null, function () { failed = true; markDead(item.poster); fromTmdb(); }, function (p) { if (wrong) return false; var k = keep(p); if (k && !p) markDead(item.poster, true); return k; })(); }
+                // nothing at TMDB either: the provider's address once more, it may be back
+                function again() { if (dead && !shown) { dead = false; own(); } }
+                function fromTmdb() { if (failed && found && !swapped && !shown) { swapped = true; tmdbPoster(art, item, found, keep, again); } }
+                function right(m) {
+                    wrong = true;
+                    artLoader(art, m.poster, null, function () { wrong = false; if (!shown) own(); }, function (p) { if (!p) shown = true; return true; })();
+                }
+                if (wrong) right(TV.meta.known(item));
+                else if (item.poster && !(dead && TV.meta.enabled())) {
+                    dead = false;
+                    own();
+                    setTimeout(function () { if (!shown && !failed && !wrong && c.parentNode) { failed = true; markDead(item.poster); fromTmdb(); } }, 5000);
                 }
                 if (TV.meta.enabled()) TV.meta.want(item, function (m) {
-                    if (!m) return;
-                    found = m; fromTmdb();
+                    if (!m) { again(); return; }
+                    found = m;
+                    if (!wrong && TV.meta.wrongCover(item, m)) right(m); else if (!wrong) fromTmdb();
                     if ((m.imdb && !ownRate) || (!item.year && m.year)) TV.later(function () {
                         if (m.imdb && !ownRate) rate.innerHTML = TV.meta.imdbBadge(m.imdb);
                         if (!item.year && m.year && sub.className.indexOf("is-cal") < 0) sub.textContent = m.year;
@@ -773,6 +858,7 @@
             c.appendChild(art);
             c._art = function () {
                 var url = opts.image || item.backdrop, failed = !url, found = null, swapped = false;
+                if (url && isDead(url) && TV.meta.enabled() && (item.kind === "movie" || item.kind === "series")) { url = ""; failed = true; }      // (2.4.4, #149)
                 function next() {
                     if (!failed || swapped) return;
                     if (found === null && TV.meta.enabled() && (item.kind === "movie" || item.kind === "series")) return;     // TMDB not answered yet
@@ -782,7 +868,7 @@
                     (function go(i) { if (i < list.length) artLoader(art, list[i][0], list[i][1], function () { go(i + 1); })(); })(0);
                 }
                 function plain() {
-                    if (url) artLoader(art, url, "w780", function () { failed = true; next(); })();
+                    if (url) artLoader(art, url, "w780", function () { failed = true; markDead(url); next(); })();
                     if (TV.meta.enabled() && (item.kind === "movie" || item.kind === "series")) TV.meta.lookup(item).then(function (m) { found = m || false; next(); });
                     else next();
                 }
@@ -810,11 +896,11 @@
            (a wide picture weighs about twice a poster). */
         land: function () { return TV.pref("cardShape") === "landscape" && !TV.SMALL; },
         landscape: function (item) {
-            var r = TV.data.resumeOf(item.id), seen = item.kind === "movie" ? TV.data.watched(item) : !!(item.kind === "series" && r && r.series && r.done && !r.upNext);
-            var c = TV.card.wide(item, { sub: item.year ? String(item.year) : "", progress: !seen && item.kind === "movie" && r && r.dur ? r.pos / r.dur : 0 });
+            var mk = seenMark(item, TV.data.resumeOf(item.id));
+            var c = TV.card.wide(item, { sub: item.year ? String(item.year) : "", progress: mk.bar });
             c.classList.add("card--land");
             var art = c.querySelector(".card__art"), rate = el("div", "card__rate"), wide = c._art;
-            var tags = TV.card.tags(item, seen ? el("div", "card__seen", TV.icon("check", 20) + "<span>" + esc(T("Watched")) + "</span>") : null);
+            var tags = TV.card.tags(item, mk.mark, mk.fresh);
             if (tags) art.appendChild(tags);
             art.appendChild(rate);
             c._art = function () {
@@ -825,9 +911,10 @@
         },
         /* (2.0, n°79) top left of a cover: a new episode out these last days (js/home.js, TMDB's dates), 4K, your
            language (js/data.js badges); on a landscape card, after its Watched */
-        tags: function (item, seenEl) {
+        // (2.5.5) fresh: the cover already says its new season or episode at the bottom, the one your playlist has
+        tags: function (item, seenEl, fresh) {
             var b = TV.data.badges(item), bits = [], air = item.kind === "series" && TV.airing ? TV.airing(item.id) : null;
-            if (air && air.isNew) { var r = TV.data.resumeOf(item.id); if (!(r && r.at > air.when)) bits.push("<span class='card__tag card__tag--new'>" + esc(T("New Episode")) + "</span>"); }
+            if (air && air.isNew && !fresh) { var r = TV.data.resumeOf(item.id); if (!(r && r.at > air.when)) bits.push("<span class='card__tag card__tag--new'>" + esc(T("New Episode")) + "</span>"); }
             if (b.uhd) bits.push("<span class='card__tag'>4K</span>");
             if (b.lang) bits.push("<span class='card__tag'>" + esc(b.lang) + "</span>");
             if (!bits.length && !seenEl) return null;
@@ -837,11 +924,25 @@
         },
         // a movie or a series in a row or a grid: its poster, or its wide picture (above)
         title: function (item) { return TV.card.land() && (item.kind === "movie" || item.kind === "series") ? TV.card.landscape(item) : TV.card.poster(item); },
+        /* (2.4.7, Reddit) the same line on the title's poster (Settings > Display > Appearance > Continue Watching): the bar on
+           it, and under it the episode and the time left (no badge over the poster's own words) */
+        resumePoster: function (x) {
+            var c = TV.card.poster(x.item), r = x.resume, art = c.querySelector(".card__art"), sub = c.querySelector(".card__sub"), seen = art.querySelector(".card__seen");
+            var had = art.querySelector(".card__bar");
+            if (had && x.item.kind === "series") art.removeChild(had);                       // the episode's own bar here, not the series'
+            var left = r.dur && !r.upNext ? T("{n} min left", { n: Math.max(1, Math.round((r.dur - r.pos) / 60)) }) : "", ep = x.item.kind === "series" ? String(r.epLabel || "").split(" · ")[0] : "";
+            if (seen) art.removeChild(seen);
+            sub.textContent = (r.upNext ? [upNextWord(r), ep] : [ep, left]).filter(Boolean).join(" · ");
+            sub.classList.add("is-cal");                                    // (TMDB's year does not take its place)
+            if (r.dur && !r.upNext && !art.querySelector(".card__bar")) { var b = el("div", "card__bar"); b.innerHTML = "<i style='width:" + Math.round(100 * r.pos / r.dur) + "%'></i>"; art.appendChild(b); }
+            return c;
+        },
         // a Continue Watching line ({ item, resume } of TV.data.continueWatching): where you are, the episode's picture
         resume: function (x) {
             // a movie's label is only its year: the time left says more
             var r = x.resume, left = r.dur ? T("{n} min left", { n: Math.max(1, Math.round((r.dur - r.pos) / 60)) }) : "", label = x.item.kind === "movie" && left ? "" : r.epLabel;
-            var sub = r.upNext ? T("Up Next") + " · " + (r.epLabel || "") : (label || left);
+            // (2.4.7, #169) a series you had finished, back with a new season or episode
+            var sub = r.upNext ? upNextWord(r) + " · " + (r.epLabel || "") : (label || left);
             // the episode's numbers, season first in every language ("S6 É1 · …", "T1 E8", "S2 O3")
             var se = x.item.kind === "series" && /^\D*(\d+)\D+(\d+)/.exec(String(r.epLabel || "").split(" · ")[0]);
             return TV.card.wide(x.item, { sub: sub, progress: r.upNext ? 0 : (r.dur ? r.pos / r.dur : 0), episode: se ? { s: +se[1], e: +se[2] } : null });
@@ -917,17 +1018,20 @@
             return c;
         }
     };
-    var logoOk = {}, logoBad = {}, logoWait = {}, logoSaid = 0, logoAlt = {}, pxHosts = {}, pxSaid = false;
+    var logoOk = {}, logoBad = {}, logoWait = {}, logoSaid = 0, logoAlt = {}, pxHosts = {}, pxNo = {}, pxSaid = false;
     /* (2.1, #84) A Stalker portal's logo that is not in its 320 folder: its 240, 160 and 120 ones (js/stalker.js) before
        the channel's name. The one that worked is kept for the next cards */
     function realLogo(u) { return logoAlt[u] || u; }
     /* (2.1.3, #66) A logo on a plain http server, which some screens refuse (a Samsung on Tizen 10 showed none of a
        provider's 53,000 logos, its movie posters fine): the same picture through the helper on the TV (its relay /px,
        at the TV's own address, which the screen lets in). Once a server's logo came that way, that server's next ones go
-       that way first. Samsung and LG, the helper being there. */
+       that way first. Samsung and LG, the helper being there.
+       (2.5.7, #84) An https one too. Imgur, which has 3 of 4 logos of the public lists, refuses every LG TV by the name its
+       browser gives (429 to "Web0S", the same picture given to a Fire TV Stick beside it): through the helper from the
+       start there. Another https server's: after it failed, given up for a server once 3 failed that way too. */
     function hostOf(u) { var m = /^https?:\/\/([^\/?#]+)/i.exec(u); return m ? m[1].toLowerCase() : ""; }
     function viaHelper(u) {
-        if (!(TV.TIZEN || TV.WEBOS) || !/^http:\/\//i.test(u) || !TV.helper || !TV.helper.base || (TV.helper.down && TV.helper.down())) return "";
+        if (!(TV.TIZEN || TV.WEBOS) || !/^https?:\/\//i.test(u) || (/^https/i.test(u) && pxNo[hostOf(u)] >= 3) || !TV.helper || !TV.helper.base || (TV.helper.down && TV.helper.down())) return "";
         return TV.helper.base() + "/px?u=" + encodeURIComponent(u);
     }
     /* A logo's address loaded once a session: done(the address that shows it, or null). Its other sizes (a Stalker
@@ -939,7 +1043,7 @@
         if (logoWait[u]) { logoWait[u].push(done); return; }
         var waiting = logoWait[u] = [done], host = hostOf(u);
         var direct = [u].concat(TV.stalker && TV.stalker.logoAlternatives ? TV.stalker.logoAlternatives(u) : []);
-        var relayed = direct.map(viaHelper).filter(Boolean), list = pxHosts[host] ? relayed.concat(direct) : direct.concat(relayed);
+        var relayed = direct.map(viaHelper).filter(Boolean), list = pxHosts[host] || (TV.WEBOS && /(^|\.)imgur\.com$/.test(host)) ? relayed.concat(direct) : direct.concat(relayed);
         function finish(a) {
             delete logoWait[u];
             if (a) { logoOk[u] = 1; if (a !== u) logoAlt[u] = a; } else badLogo(u);
@@ -951,12 +1055,12 @@
             im.onload = function () {
                 if (relayed.indexOf(a) >= 0 && !pxHosts[host]) {
                     pxHosts[host] = 1;
-                    if (!pxSaid) { pxSaid = true; TV.log("logos: a server's plain http logos shown through the helper"); }
+                    if (!pxSaid) { pxSaid = true; TV.log("logos: a server's logos shown through the helper"); }
                 }
                 if (decode && im.decode) im.decode().then(function () { finish(a); }, function () { finish(a); });
                 else finish(a);
             };
-            im.onerror = function () { next(i + 1); };
+            im.onerror = function () { if (relayed.indexOf(a) >= 0 && !pxHosts[host]) pxNo[host] = (pxNo[host] || 0) + 1; next(i + 1); };
             im.src = a;
         })(0);
     }
@@ -968,10 +1072,15 @@
         if (u) loadLogo(u, function (a) { if (a) show(a); else fromGuide(); }); else fromGuide();
         function fromGuide() {
             if (!TV.epg || !TV.epg.guideLogo) { show(null); return; }
-            TV.epg.guideLogo(ch, function (g) { if (!g || g === u) show(null); else loadLogo(g, show); });
+            TV.epg.guideLogo(ch, function (g) {
+                if (!g) { show(null); return; }
+                // found, but a dead link: the next one its name has
+                loadLogo(g, function (a) { if (a || !TV.epg.otherLogo) show(a); else TV.epg.otherLogo(ch, g, loadLogo, show); });
+            });
         }
     }
     TV.chanLogo = chanLogo;
+    TV.loadLogo = loadLogo;          // (2.4.2, #151) Change Logo > Search by Name: only the logos that show here
     // a channel card's logo box: the logo, else the name in letters (txt: its class then)
     function cardLogo(box, ch, txt) {
         chanLogo(ch, function (a) {
@@ -992,12 +1101,12 @@
         if (!box || !TV.PHONE) return;
         requestAnimationFrame(function () {
             var kids = [].slice.call(box.children);
-            kids.forEach(function (k) { if (k.classList.contains("dot")) k.classList.remove("is-br"); else k.style.marginLeft = ""; });
+            kids.forEach(function (k) { if (k.classList.contains("dot")) k.classList.remove("is-br"); else k.style[TV.RTL ? "marginRight" : "marginLeft"] = ""; });
             if (TV.PORTRAIT) kids.forEach(function (k, i) {
                 var a = kids[i - 1], b = kids[i + 1];
                 if (!k.classList.contains("dot") || !a || !b || b.offsetTop <= a.offsetTop + 4) return;
                 k.classList.add("is-br");
-                b.style.marginLeft = "0";
+                b.style[TV.RTL ? "marginRight" : "marginLeft"] = "0";
             });
         });
     };
@@ -1010,13 +1119,66 @@
         node.textContent = "";
         node.style.backgroundImage = "";
         var u = ch.logo, mine = node._logoOf = {};
-        if (u && logoOk[u]) { node.style.backgroundImage = TV.cssUrl(realLogo(u)); return; }
+        node.classList.remove("is-ink");
+        if (u && logoOk[u]) { node.style.backgroundImage = TV.cssUrl(realLogo(u)); inkLook(node, realLogo(u)); return; }
         if (!u || logoBad[u]) node.textContent = ch.name;         // the name meanwhile (the guide's logo may follow)
         chanLogo(ch, function (a) {
             if (node._logoOf !== mine) return;                    // the box shows another channel by now
-            if (a) { node.textContent = ""; node.style.backgroundImage = TV.cssUrl(a); } else node.textContent = ch.name;
+            if (a) { node.textContent = ""; node.style.backgroundImage = TV.cssUrl(a); inkLook(node, a); } else node.textContent = ch.name;
         });
     };
+    /* (2.5) A logo drawn in black only (A&E, Adult Swim, Magnolia) could not be seen on the dark tiles: shown in white (css
+       .is-ink). Looked at once, small, when nothing moves: every lit point dark and without a colour; one light or coloured
+       point in thirty (a name written on a black square) and it stays as it is. A logo that cannot be read (its server does
+       not allow it) stays too. Only the black ones are remembered. */
+    var inks = TV.load("logoInk", {}) || {}, inkSeen = {}, inkQ = [], inkOn = false;
+    function inkLook(node, url) {
+        if (inks[url]) { node.classList.add("is-ink"); return; }
+        if (inkSeen[url] || !/^https?:/.test(url) || !global.Image) return;
+        inkQ.push([node, url, node._logoOf]);
+        if (inkQ.length > 60) inkQ.shift();
+        inkNext();
+    }
+    function inkNext() {
+        if (inkOn || !inkQ.length) return;
+        inkOn = true;
+        TV.calm(function () {
+            var j = inkQ.shift(), done = false, t;
+            function end(ink) {
+                if (done) return;
+                done = true; clearTimeout(t); inkOn = false; inkSeen[j[1]] = 1;
+                if (ink) {
+                    if (Object.keys(inks).length > 400) inks = {};
+                    inks[j[1]] = 1; TV.save("logoInk", inks);
+                    if (j[0]._logoOf === j[2]) j[0].classList.add("is-ink");
+                }
+                inkNext();
+            }
+            // (2.5.2) several cards with that logo, asked together (CBS on 40 American stations): only the first one was whitened
+            if (j && inks[j[1]] && j[0]._logoOf === j[2]) j[0].classList.add("is-ink");
+            if (!j || inkSeen[j[1]] || j[0]._logoOf !== j[2] || !document.body.contains(j[0])) { inkOn = false; inkNext(); return; }
+            t = setTimeout(end, 6000);
+            var im = new global.Image();
+            im.crossOrigin = "anonymous";
+            im.onerror = function () { end(); };
+            im.onload = function () {
+                try {
+                    var c = document.createElement("canvas"), x, px, n = 0, other = 0, i, hi, lo;
+                    c.width = 48; c.height = 27;
+                    x = c.getContext("2d"); x.drawImage(im, 0, 0, 48, 27);
+                    px = x.getImageData(0, 0, 48, 27).data;
+                    for (i = 0; i < px.length; i += 4) {
+                        if (px[i + 3] < 140) continue;
+                        n++; hi = Math.max(px[i], px[i + 1], px[i + 2]); lo = Math.min(px[i], px[i + 1], px[i + 2]);
+                        if (hi > 84 || hi - lo > 40) other++;
+                    }
+                    // all of its square filled: a black tile, not a drawing
+                    end(n > 12 && other / n < 0.034 && n < 48 * 27 * 0.93);
+                } catch (e) { end(); }
+            };
+            im.src = j[1];
+        }, 500);
+    }
 
     /* ---------- menu (OK held) ---------- */
     /* OK held on a movie or a series: More Info, My List, watched, hide it */
@@ -1034,6 +1196,8 @@
             items.push({ label: seen ? T("Mark as Unwatched") : T("Mark as Watched"), icon: "eyeCheck", run: function () { D.markWatched(it, null, !seen); done(); } });
         }
         if (TV.collections && (it.kind === "movie" || it.kind === "series")) items.push({ label: T("Add to a Collection"), icon: "grid", run: function () { TV.collections.addMenu(it, done); } });    // (2.0, n°5)
+        var oc = TV.own && TV.own.addItem ? TV.own.addItem(it, done) : null;       // (3.1, #200) js/ownedit.js
+        if (oc) items.push(oc);
         // (2.3) the movie, or the series' episode (Continue Watching's), in a multiview tile beside channels (js/multiview.js)
         var mv = TV.multiview && TV.multiview.titleItem ? TV.multiview.titleItem(it, { want: opts.continueRow && opts.resume && opts.resume.ep ? { id: opts.resume.ep } : null }) : null;
         if (mv) items.push(mv);
@@ -1048,6 +1212,10 @@
                 D.finishEpisode(it).then(function (ok) { if (!ok) TV.toast(T("This episode is no longer in your playlist.")); else done(); });
             } });
             items.push({ label: T("Remove from Continue Watching"), icon: "trash", run: function () { D.forget(it); TV.toast(T("Removed from Continue Watching")); done(); } });
+            // (2.4.7, #169) not for you: out of the row for good (a new season does not bring it back), and rated down, so out of your suggestions
+            items.push({ label: T("Not for Me"), icon: "thumbDown", sub: T("Removed for good, and not suggested again"), run: function () {
+                D.forget(it); TV.likes.set(it.id, -1, it.kind); TV.toast(T("“{name}” won't be suggested again", { name: name })); done();
+            } });
         }
         items = items.concat(TV.kidsItems(it, done));
         items.push({ label: T("Hide This Title"), icon: "eyeOff", run: function () {
@@ -1106,15 +1274,35 @@
         if (title) panel.appendChild(el("div", "menu__title", esc(title)));
         var list = el("div", "menu__list");
         panel.appendChild(list);
+        // (3.0) tag: a word at the right of the choice ("Ready")
         // { header: "…" }: a heading between the choices (a playlist's name, Stremio), never focused
-        var tiles = [];
+        var tiles = [], open = true;
+        /* (2.4.9, #174) items as a function: the menu stays open on a choice marked keep (Move Up, Move Down). It is run,
+           the choices are made again (a move may give a Promise) and the focus stays on the same one: OK again and again
+           moves on. off: a choice that can do nothing now (the first row can't go up): dimmed, still under the focus */
+        var make = typeof items === "function" ? items : null;
+        function draw() {
+        if (make) items = make() || [];
+        list.innerHTML = ""; tiles = [];
         items.forEach(function (it) {
             if (it.header) { list.appendChild(el("div", "menu__head", esc(it.header))); return; }
-            var r = el("div", "menu__item" + (it.danger ? " is-danger" : ""), "<span class='menu__label'>" + esc(it.label) + (it.sub ? "<small class='menu__sub'>" + esc(it.sub) + "</small>" : "") + "</span>" + (it.check ? "<span class='menu__check'>" + TV.icon("check", 30) + "</span>" : (it.icon ? TV.icon(it.icon, 30) : "")));
+            // (2.4.2, #151) img: a picture at the left of the choice (a logo found for a channel)
+            var r = el("div", "menu__item" + (it.off ? " is-off" : "") + (it.danger ? " is-danger" : "") + (it.img ? " menu__item--pic" : "") + (it.tag ? " menu__item--tag" : ""), (it.img ? "<span class='menu__pic'></span>" : "") + "<span class='menu__label'>" + esc(it.label) + (it.sub ? "<small class='menu__sub'>" + esc(it.sub) + "</small>" : "") + "</span>" + (it.tag ? "<em class='menu__tag'>" + esc(it.tag) + "</em>" : "") + (it.check ? "<span class='menu__check'>" + TV.icon("check", 30) + "</span>" : (it.icon ? TV.icon(it.icon, 30) : "")));
+            if (it.img) (function (pic) { loadLogo(it.img, function (a) { if (!a) return; var im = new Image(); im.alt = ""; im.src = a; pic.appendChild(im); }); })(r.firstChild);
             list.appendChild(r);
             tiles.push(r);
         });
         items = items.filter(function (it) { return !it.header; });
+        }
+        draw();
+        function again(i) {
+            if (!open) return;
+            var s = list.scrollTop;
+            draw();
+            if (!tiles.length) { close(); return; }
+            list.scrollTop = s;
+            nav.setTiles(tiles, Math.min(i, tiles.length - 1));
+        }
         function inView(t) {
             var top = t.offsetTop, h = t.offsetHeight, view = list.clientHeight, s = list.scrollTop, room = 44;
             if (list.scrollHeight <= view + 1) return;
@@ -1123,21 +1311,38 @@
         }
         var nav = new TV.Nav({
             onFocus: function (i, t) { inView(t); },
-            onSelect: function (i) { close(); if (items[i].run) items[i].run(); },
+            onSelect: function (i) {
+                var it = items[i], r;
+                if (it.off) { TV.sound.edge(); return; }
+                if (it.keep && make) {
+                    r = it.run();
+                    if (r && r.then) r.then(function () { again(i); }, function () { again(i); }); else again(i);
+                    return;
+                }
+                close(); if (it.run) it.run();
+            },
             onBack: function () { close(); if (o && o.onCancel) o.onCancel(); }
         });
-        function close() { root.classList.remove("is-open"); TV.popNav(nav); }
+        function close() { open = false; root.classList.remove("is-open"); TV.popNav(nav); }
+        // (2.4.9, #174) o.side: over the left of a page of Settings, whose list stays in sight while its row moves
+        root.classList.toggle("is-side", !!(o && o.side) && !TV.PORTRAIT);
         root.classList.add("is-open");
         TV.pushNav(nav);
         nav.setTiles(tiles, Math.max(0, items.map(function (x) { return !!x.focus; }).indexOf(true)));
         return close;
     };
 
+    /* Move Up and Move Down, for a menu that stays open: at: its place now, n: how many, move(-1 or 1) */
+    TV.moveItems = function (at, n, move, icon) {
+        return [{ label: T("Move Up"), icon: icon, keep: true, off: at <= 0, run: function () { return move(-1); } },
+                { label: T("Move Down"), icon: icon, keep: true, off: at < 0 || at >= n - 1, run: function () { return move(1); } }];
+    };
+
     /* ---------- alert ---------- */
     TV.alert = function (o) {
         var root = TV.$("alert");
         root.innerHTML = "";
-        var box = el("div", "alert__box");
+        var box = el("div", "alert__box" + (o.cls ? " " + o.cls : ""));
         box.appendChild(el("h2", "alert__title", esc(o.title || "")));
         if (o.message) box.appendChild(el("p", "alert__msg", esc(o.message)));
         if (o.node) box.appendChild(o.node);                     // a QR code, a picture…
@@ -1158,10 +1363,16 @@
     };
 
     /* ---------- (2.0) Supporter: what it adds, its price, where to take it ----------
-       APL TV stays free; Supporter adds profiles 4 to 6, kids profiles and the map of episode ratings. It is taken
+       APL TV stays free; Supporter adds what is in SUPPORTS (2.5: one place, for this window). It is taken
        on the site (its QR code on a TV), with the APL TV account of the screen: js/account.js then turns it on here by
        itself (or at once with Check Again). what: the feature that was asked for; after: called when it closes. */
     var SUPPORT_URL = "https://aplsuite.com/supporter";
+    // (2.6) China pays in yuan, once a year or once for good (WeChat Pay, Alipay when Stripe opens it: no monthly payment there).
+    // YUAN: the site takes yuan since 12/25/2026 (CN_PAY of its payment server); false: dollars for all, as when it is closed there
+    var YUAN = true;
+    function yuan() { return YUAN && TV.lang === "zh" && !TV.hant; }
+    // the page opens on the prices this window says, wherever the screen is
+    function supportLink() { return SUPPORT_URL + (yuan() ? "?pay=cn" : ""); }
     function usd(n) { try { return new Intl.NumberFormat(TV.locale, { style: "currency", currency: "USD" }).format(n); } catch (e) { return "$" + n; } }
     function openSite(link) {
         try {
@@ -1171,16 +1382,36 @@
         return false;
     }
     TV.openSite = openSite;
+    // what it adds, by the names these things have in the app; the ones this screen cannot do are left out
+    function supports() {
+        return [["film", T("Showtime")], ["grid", T("Video Store"), !TV.store3d], ["tv", T("Your Channels"), !TV.own], ["thumbUp", T("Choose Together")], ["mic", T("Talk While You Watch")], ["phone", T("Subtitles on Your Phone")],
+                ["findline", T("Find the Scene")], ["person", T("Who Is That?")], ["ask", T("Ask APL TV")], ["words", T("Learn with Your Series")], ["bell", T("Stadium Mode")], ["matchview", T("Match View"), !TV.matchview], ["radio", T("Radio Commentary"), TV.NO_HELPER], ["cup", "Couch Cup"],
+                ["globe", T("Cinema Passport")], ["moon", T("Family Mode")], ["ticket", T("Lobby Poster")], ["quality", T("Sharper Picture"), !TV.sharper], ["friends", T("Six Profiles, Kids Profiles")], ["starLine", T("Map of Episode Ratings")], ["cc", T("Automatic Subtitle Timing")], ["speaker", T("Theme Music"), !TV.themeMusic || TV.PHONE], ["star", T("3D Themes"), !(TV.worlds && TV.worlds.can)]
+        ].filter(function (x) { return !x[2]; });
+    }
+    // the six shown first (those this screen has, then the next ones of the list)
+    var FIRST = ["star", "film", "bell", "mic", "friends", "ask"];
+    function few(all) { return FIRST.map(function (k) { return all.filter(function (x) { return x[0] === k; })[0]; }).filter(Boolean).concat(all.filter(function (x) { return FIRST.indexOf(x[0]) < 0; })).slice(0, 6); }
     TV.becomeSupporter = function (what, after) {
         var A = TV.account, inn = !!(A && A.signedIn()), here = TV.DESKTOP || TV.TOUCH;
-        var msg = (what ? T("{what} comes with Supporter.", { what: what }) + "\n\n" : "") +
-            T("APL TV stays free for everyone. Supporter adds profiles 4 to 6, kids profiles and the map of episode ratings, and keeps APL TV going.") + "\n\n" +
-            T("Supporter: {month} a month or {year} a year. Lifetime: {life}, once. Plus your country's VAT.", { month: usd(2.49), year: usd(14.99), life: usd(29.99) }) + "\n\n" +
-            (inn ? T("On the site, sign in with this screen's account ({email}): Supporter then turns on here by itself.", { email: A.email() })
-                 : T("Supporter goes with an APL TV account: sign in on this screen too, with the same account as on the site."));
-        var node = el("div", "sup");
-        if (!here) node.appendChild(TV.qr.canvas(SUPPORT_URL, 240));
-        node.appendChild(el("div", "sup__url", esc(SUPPORT_URL.replace(/^https:\/\//, ""))));
+        /* a store's package (Google Play, Amazon, the App Store): what it is, and that an account which has it turns it on
+           here. No price, no address: the stores forbid sending people to buy elsewhere */
+        if (TV.STORE) {
+            TV.alert({ title: T("Supporter"), message: (what ? T("{what} comes with Supporter.", { what: what }) + "\n\n" : "") + T("Signed in with an APL TV account that has Supporter, it turns on here by itself."),
+                buttons: [inn ? { label: T("Check Again"), run: function () { A.refreshPlan(true).then(function (p) { TV.toast(p.plan === "free" ? T("This account is not a Supporter yet.") : T("Thank you! Supporter is on.")); if (after) after(); }, function (e) { TV.toast(A.why(e), true); if (after) after(); }); } }
+                              : { label: T("Sign In"), run: function () { if (TV.setup && TV.setup.account) TV.setup.account(); else if (after) after(); } },
+                          { label: T("Later"), run: function () { if (after) after(); } }], onCancel: function () { if (after) after(); } });
+            return;
+        }
+        /* (3.0) few words: six of the things it adds, the prices in large, the code to scan. The whole list is one press away */
+        var all = supports(), node = el("div", "supn", "<div class='supn__l is-few'>" + few(all).map(line).join("") + "</div>"), side = el("div", "supn__r");
+        function line(x) { return "<span>" + TV.icon(x[0], 30) + "<b>" + esc(x[1]) + "</b></span>"; }
+        function price(n, l) { return "<span><b dir='ltr'>" + esc(String(n).replace(/[\u200e\u200f]/g, "")) + "</b><i>" + esc(l) + "</i></span>"; }
+        if (!here) side.appendChild(TV.qr.canvas(supportLink(), 176));
+        side.appendChild(el("div", "supn__t", "<div class='supn__p'>" + (yuan() ? price("¥100", T("a year")) + price("¥200", T("for life")) : price(usd(2.49), T("a month")) + price(usd(14.99), T("a year")) + price(usd(29.99), T("for life"))) + "</div><p class='is-soft'>" +
+            esc(SUPPORT_URL.replace(/^https:\/\//, "")) + (yuan() ? "" : " <span class='dot'></span> " + esc(T("VAT not included"))) + "</p>" + (inn ? "<p class='is-soft'>" + esc(T("Sign in there with {email}.", { email: A.email() })) + "</p>" : "")));
+        node.appendChild(side);
+        var msg = what ? T("{what} comes with Supporter.", { what: what }) : T("APL TV stays free. Supporter adds more.");
         function back() { if (after) after(); }
         var buttons = [];
         if (inn) buttons.push({ label: T("Check Again"), run: function () {
@@ -1191,9 +1422,13 @@
             }, function (e) { TV.toast(A.why(e), true); back(); });
         } });
         else buttons.push({ label: T("Sign In"), run: function () { if (TV.setup && TV.setup.account) TV.setup.account(); else back(); } });
-        if (here) buttons.push({ label: T("Open the Site"), run: function () { if (!openSite(SUPPORT_URL)) TV.toast(SUPPORT_URL.replace(/^https:\/\//, "")); back(); } });
+        if (here) buttons.push({ label: T("Open the Site"), run: function () { if (!openSite(supportLink())) TV.toast(SUPPORT_URL.replace(/^https:\/\//, "")); back(); } });
+        function again() { TV.becomeSupporter(what, after); }
+        if (all.length > 6) buttons.push({ label: T("See Everything"), run: function () {
+            TV.alert({ title: T("Supporter"), cls: "is-sup", node: el("div", "supn", "<div class='supn__l'>" + all.map(line).join("") + "</div>"), buttons: [{ label: T("Back"), run: again }], onCancel: again });
+        } });
         buttons.push({ label: T("Later"), run: back });
-        TV.alert({ title: T("Become a Supporter"), message: msg, node: node, buttons: buttons, onCancel: back });
+        TV.alert({ title: T("Become a Supporter"), cls: "is-sup", message: msg, node: node, buttons: buttons, onCancel: back });
     };
     // a kids profile's ages, each one asking for Supporter when it isn't on (Off always works)
     TV.kidChoices = function (cur, set, back) {
@@ -1207,10 +1442,70 @@
 
     /* ---------- (2.0) Who's Watching: the profiles in a row, as on Apple TV; a profile with a code asks it ----------
        o.onPick(profile); o.canCancel: Back closes it */
+    /* (#164) its picture: "e:" and an emoji of the screen's own, "i:" and a photo made small here (pickFace), else its
+       letter on its color */
     TV.profileBadge = function (p, size) {
-        var name = p.name || T("Me"), n = String(name).trim().charAt(0).toUpperCase() || "?";
-        return "<span class='pbadge' style='width:" + size + "px;height:" + size + "px;font-size:" + Math.round(size * 0.44) + "px;background:" + esc(p.color || "#0a84ff") + "'>" + esc(n) + "</span>";
+        var name = p.name || T("Me"), pic = String(p.pic || ""), n = String(name).trim().charAt(0).toUpperCase() || "?", cls = "pbadge", k = 0.44, bg = "";
+        if (/^i:data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(pic)) { cls += " pbadge--pic"; n = ""; bg = ";background-image:url(" + pic.slice(2) + ")"; }
+        else if (/^e:/.test(pic) && pic.length < 12) { cls += " pbadge--face"; n = pic.slice(2); k = 0.56; }
+        return "<span class='" + cls + "' style='width:" + size + "px;height:" + size + "px;font-size:" + Math.round(size * k) + "px;background-color:" + esc(p.color || "#0a84ff") + bg + "'>" + esc(n) + "</span>";
     };
+    var FACES = "🦊 🐼 🦁 🐯 🐨 🐸 🐵 🦄 🐙 🦉 🐧 🐶 🐱 🐰 🐢 🐬 👩 👨 👧 👦 👵 👴 👸 🤴 🤖 👻 👽 🎬 🎮 ⚽ 🎸 🍿".split(" ");
+    // a phone, a computer, a browser: they can give a photo (Android's app from the one that opens its gallery)
+    function canPhoto() { return !!(TV.DESKTOP || TV.WEB || TV.IOS || (TV.ANDROID && global.APLAndroid && typeof global.APLAndroid.canPick === "function" && APLAndroid.canPick())); }
+    function takePhoto(done) {
+        var inp = document.createElement("input");
+        inp.type = "file"; inp.accept = "image/*";
+        inp.onchange = function () {
+            var f = inp.files && inp.files[0], im = new Image(), u;
+            if (!f) return;
+            u = URL.createObjectURL(f);
+            im.onload = function () {
+                // the middle square, 192 points: some 10 KB, it goes with the profiles to your other screens
+                var c = document.createElement("canvas"), s = Math.min(im.naturalWidth, im.naturalHeight), out = "";
+                c.width = c.height = 192;
+                try {
+                    c.getContext("2d").drawImage(im, (im.naturalWidth - s) / 2, (im.naturalHeight - s) / 2.4, s, s, 0, 0, 192, 192);
+                    out = c.toDataURL("image/jpeg", 0.82);
+                } catch (e) {}
+                URL.revokeObjectURL(u);
+                if (/^data:image\/jpeg/.test(out) && out.length < 40000) done("i:" + out); else TV.toast(T("This picture can't be used."), true);
+            };
+            im.onerror = function () { URL.revokeObjectURL(u); TV.toast(T("This picture can't be used."), true); };
+            im.src = u;
+        };
+        inp.click();
+    }
+    /* o: { p: the profile, photo: false for a child, onPick(pic, null: its letter), onCancel } */
+    TV.pickFace = function (o) {
+        var root = TV.$("alert"), p = o.p, tiles = [], picks = [];
+        root.innerHTML = "";
+        var box = el("div", "who faces");
+        box.appendChild(el("div", "who__title", esc(T("Profile Picture"))));
+        var grid = el("div", "faces__grid"), acts = el("div", "who__acts");
+        function tile(html, pic, into, cls) { var b = el("div", cls, html); into.appendChild(b); tiles.push(b); picks.push(pic); return b; }
+        FACES.forEach(function (f) { tile(TV.profileBadge({ name: p.name, color: p.color, pic: "e:" + f }, 116), "e:" + f, grid, "faces__p"); });
+        box.appendChild(grid);
+        tile("<span>" + esc(T("Its Letter")) + "</span>", null, acts, "who__manage");
+        if (o.photo !== false && canPhoto()) tile("<span>" + esc(T("Choose a Photo")) + "</span>", "photo", acts, "who__manage");
+        box.appendChild(acts);
+        root.appendChild(box);
+        function close() { root.classList.remove("is-open"); TV.popNav(nav); }
+        var nav = new TV.Nav({
+            onSelect: function (i) {
+                var pic = picks[i];
+                // (the photo is asked in the press itself: a browser opens its window only then)
+                if (pic === "photo") { takePhoto(function (x) { close(); o.onPick(x); }); return; }
+                close(); o.onPick(pic);
+            },
+            onBack: function () { close(); if (o.onCancel) o.onCancel(); }
+        });
+        root.classList.add("is-open");
+        TV.pushNav(nav);
+        nav.setTiles(tiles, Math.max(0, picks.indexOf(p.pic || "")));
+    };
+    // what a row says of it
+    TV.faceName = function (p) { var x = String(p.pic || ""); return /^e:/.test(x) ? x.slice(2) : /^i:/.test(x) ? T("Photo") : T("Its Letter"); };
     /* (2.0, #82) A title's menu, for a grown-up when a kids profile exists: chosen for the kids profiles, or hidden from them */
     TV.kidsItems = function (it, after) {
         if (!it || !it.kind || TV.profiles.isKid() || !TV.profiles.list().some(function (p) { return p.kid; })) return [];
@@ -1271,7 +1566,8 @@
         function again(focus, edit) { TV.whoIsWatching(Object.assign({}, o, { _edit: edit === undefined ? editing : edit, _focus: focus })); }
         // a code on the Settings: asked before profiles are added or changed (then open 10 minutes, as the Settings)
         function grown(fn, back) {
-            var pin = TV.pref("settingsPin");
+            // (3.4, #220) as the Settings do; but APL TV just opened and nobody chosen yet: always the code, a child may hold the remote
+            var pin = TV.profiles.wasPicked() || TV.PHONE ? TV.settingsCode() : TV.pref("settingsPin");
             if (!pin || TV.settingsOpenUntil > Date.now()) { fn(); return; }
             close();
             TV.askPin({ title: T("Settings Are Locked"), message: T("Type the code to open them."), check: function (c) { return TV.pinHash(c) === pin; },
@@ -1319,11 +1615,14 @@
                     TV.menu(T("Color"), TV.profiles.COLORS.map(function (c, i) { return { label: [T("Blue"), T("Pink"), T("Green"), T("Orange"), T("Purple"), T("Light Blue")][i], check: p.color === c, run: function () { upd({ color: c }); } }; }),
                         { onCancel: function () { again(p.id, true); } });
                 } },
+                { label: T("Profile Picture"), icon: "person", run: function () { TV.pickFace({ p: p, onPick: function (x) { upd({ pic: x }); }, onCancel: function () { again(p.id, true); } }); } },
                 { label: T("Kids Profile"), run: function () {
                     TV.menu(T("Kids Profile"), TV.kidChoices(p.kid || 0, function (age) { upd({ kid: age || null }); }, function () { again(p.id, true); }),
                         { onCancel: function () { again(p.id, true); } });
                 } }
             ].concat(p.id === "main" ? [] : simpleItem(function () { TV.simple.menu(p.id, function () { if (TV.paintProfile) TV.paintProfile(); again(p.id, true); }); }));
+            // (2.4, #119) the playlists this person sees (js/settings.js): Back comes here again
+            if (TV.profileSrcsMenu && TV.data.sources().length > 1) items.push({ label: T("Playlists"), icon: "list", run: function () { TV.profileSrcsMenu(p.id, null, function () { again(p.id, true); }); } });
             if (p.id !== "main" && p.id !== curId) items.push({ label: T("Delete This Profile"), icon: "trash", danger: true, run: function () {
                 TV.alert({ title: T("Delete “{name}”?", { name: p.name || T("Me") }), message: T("Its Continue Watching, My List, likes, favorites and reminders go with it."),
                     buttons: [{ label: T("Cancel"), run: function () { again(p.id, true); } },
@@ -1365,7 +1664,8 @@
                 if (editing) { editProfile(p); return; }
                 // a code on the profile, or, leaving a kids profile for a grown-up one, the code of the Settings
                 // (2.3) as leaving a Simple TV profile for another kind of profile
-                var need = p.pin || ((TV.profiles.isKid() || TV.profiles.isSimple()) && !p.kid && !p.simple && p.id !== curId ? TV.pref("settingsPin") : "");
+                // (3.4, #219) a kids profile left without it, when a grown-up chose so (Settings > Privacy); never with Family Mode (codeFor)
+                var need = p.pin || (((TV.profiles.isKid() && TV.pref("kidLeaveCode") !== false) || TV.profiles.isSimple()) && !p.kid && !p.simple && p.id !== curId ? TV.pref("settingsPin") : "") || (TV.family ? TV.family.codeFor(p) : "");      // (2.5) js/family.js
                 if (!need) { close(); o.onPick(p); return; }
                 close();
                 TV.askPin({ title: p.name || T("Me"), message: T("Type this profile's code."), check: function (c) { return TV.pinHash(c) === need; },
@@ -1392,6 +1692,8 @@
             if (c[0] === o.value) at = i;
         });
         box.appendChild(row);
+        // (2.4.7, #170) liked by itself: your own thumb takes its place
+        if (o.auto) box.appendChild(el("div", "rate__hint", esc(T("Liked by itself, because you watched it. Choose your own rating to change it."))));
         if (o.value) box.appendChild(el("div", "rate__hint", esc(TV.PHONE ? T("Tap your rating again to take it off.") : T("OK on your rating again takes it off."))));
         root.appendChild(box);
         function paint() { scr.index = at; btns.forEach(function (b, i) { b.classList.toggle("is-on", i === at); }); }
@@ -1420,7 +1722,7 @@
     TV.askPin = function (o) {
         var root = TV.$("alert");
         root.innerHTML = "";
-        var box = el("div", "alert__box");
+        var box = el("div", "alert__box" + (o.cls ? " " + o.cls : ""));
         box.appendChild(el("h2", "alert__title", esc(o.title || "")));
         if (o.message) box.appendChild(el("p", "alert__msg", esc(o.message)));
         var row = el("div", "pin"), cells = [], digits = [null, null, null, null], at = 0;

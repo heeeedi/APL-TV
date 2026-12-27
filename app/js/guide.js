@@ -73,7 +73,7 @@
 
     // (2.0) the red line of now stops under the last channel (a short list on a phone held upright left it
     // running alone down to the tab bar); 52: the ruler above the rows (css/tv.css .guide__body)
-    function nowTall() { if (nowLine) { nowLine.style.bottom = "auto"; nowLine.style.height = Math.max(0, 52 + chans.length * ROW_H - 8 - scrollY) + "px"; } }
+    function nowTall() { if (nowLine) { nowLine.style.bottom = "auto"; nowLine.style.height = Math.max(0, 8 + chans.length * ROW_H - 8 - scrollY) + "px"; } }
     function startOfWindow(t) { var d = new Date(t); d.setMinutes(d.getMinutes() < 30 ? 0 : 30, 0, 0); return d.getTime(); }
     function xOf(t) { return (t - t0) / 60000 * PX_MIN; }
 
@@ -82,12 +82,12 @@
         ruler.innerHTML = "";
         for (var m = 0; m <= SPAN_MIN; m += 30) {
             var tk = el("div", "guide__tick", TV.hhmm(t0 + m * 60000));
-            tk.style.left = (m * PX_MIN) + "px";
+            TV.start(tk, (m * PX_MIN) + "px");
             ruler.appendChild(tk);
         }
         var nx = xOf(Date.now());
         nowLine.style.display = nx >= 0 && nx <= GRID_W ? "" : "none";
-        nowLine.style.left = (CH_W + nx) + "px";
+        TV.start(nowLine, (CH_W + nx) + "px");
     }
 
     function progsOf(ch) {
@@ -120,9 +120,8 @@
             var chEl = el("div", "grow__ch" + (playingId === ch.id ? " is-current" : ""));
             var logo = el("div", "grow__logo");
             TV.logoBox(logo, ch);
-            chEl.appendChild(el("div", "grow__num", String(ch.num)));
             chEl.appendChild(logo);
-            chEl.appendChild(el("div", "grow__name", esc(ch.name)));
+            chEl.appendChild(el("div", "grow__txt", "<div class='grow__num'>" + esc(String(ch.num)) + "</div><div class='grow__name'>" + esc(ch.name) + "</div>"));
             r.appendChild(chEl);
             var pr = el("div", "grow__progs");
             cells[i] = [];
@@ -131,9 +130,9 @@
             progsOf(ch).forEach(function (p) {
                 var x = Math.max(0, xOf(p[0])), w = Math.min(GRID_W, xOf(p[1])) - x - 6;
                 if (w < 8) return;
-                var c = el("div", "gcell" + (p[4] ? " is-empty" : "") + (p[0] <= now && p[1] > now ? " is-now" : "") + (p[1] <= now ? " is-past" : "") +
+                var c = el("div", "gcell" + (p[4] ? " is-empty" : "") + (p[0] <= now && p[1] > now ? " is-now" : "") + (p[1] <= now ? " is-past" : "") + (w < 60 ? " is-tiny" : w > 220 ? " is-two" : "") +
                                (since && !p[4] && !p[6] && p[1] <= now && p[0] > since ? " has-replay" : ""));
-                c.style.left = x + "px"; c.style.width = w + "px";
+                TV.start(c, x + "px"); c.style.width = w + "px";
                 c.innerHTML = "<div class='gcell__t'>" + (!p[4] && p[0] > now && reminded(ch, p) ? "<span class='gcell__bell'>" + TV.icon("bell", 20) + "</span>" : "") + esc(p[2] || (p[4] ? "" : "")) + "</div>" + (w > 150 && !p[4] ? "<div class='gcell__h'>" + TV.hhmm(p[0]) + " – " + TV.hhmm(p[1]) + "</div>" : "");
                 c._p = p;
                 pr.appendChild(c);
@@ -166,6 +165,7 @@
         Object.keys(cells).forEach(function (k) { cells[k].forEach(function (c) { c.classList.remove("is-focused"); }); });
         var here = zone === "cat" && TV.shell.focusOn() === "view";
         if (lensEl) lensEl.classList.toggle("is-focused", here && lens);
+        if (here && !lens) TV.grow(catAt ? findBtn : catBtn);
         if (catBtn) catBtn.classList.toggle("is-focused", here && !lens && catAt === 0);
         if (findBtn) findBtn.classList.toggle("is-focused", here && !lens && catAt === 1);
         var c = focusedCell();
@@ -174,18 +174,21 @@
     }
     function describe(p, ch) {
         descTok++;
-        var cat = catId === "fav" ? { name: T("Favorites") } : catId === "all" ? { name: T("All Channels") } : String(catId).indexOf("grp:") === 0 ? (D.chanGroupOf(catId) || {}) : D.catOf({ cat: catId });
+        var cat = catId === "fav" ? { name: T("Favorites") } : catId === "all" ? { name: T("All Channels") } : catId === "own" ? { name: T("Your Channels") } : String(catId).indexOf("grp:") === 0 ? (D.chanGroupOf(catId) || {}) : D.catOf({ cat: catId });
+        // (3.4) several playlists: whose category it is (a phone's button has no room for it)
+        var whose = !TV.PORTRAIT && cat.srcName && TV.live.severalLists(D.catalog().live.cats) ? cat.srcName : "";
         top.innerHTML = "";
         var cr = el("div", "guide__cat");
         // the magnifier, left of the category: opens the quick search (the one of the Search tab) from here
         lensEl = el("div", "chip chip--lens" + (zone === "cat" && lens && TV.shell.focusOn() === "view" ? " is-focused" : ""), TV.icon("search", 24));
         cr.appendChild(lensEl);
-        catBtn = el("div", "chip" + (zone === "cat" && !lens && catAt === 0 && TV.shell.focusOn() === "view" ? " is-focused" : ""), TV.icon("list", 24) + "&nbsp;&nbsp;" + esc(cat.name || T("Channels")));
+        catBtn = el("div", "chip chip--cat" + (zone === "cat" && !lens && catAt === 0 && TV.shell.focusOn() === "view" ? " is-focused" : ""), TV.icon("list", 24) + "&nbsp;&nbsp;<span class='chip__t'>" + esc(cat.name || T("Channels")) + "</span>" + (whose ? "<span class='chip__n'>" + esc(whose) + "</span>" : ""));
         cr.appendChild(catBtn);
-        findBtn = el("div", "chip" + (zone === "cat" && catAt === 1 && TV.shell.focusOn() === "view" ? " is-focused" : ""), TV.icon("search", 24) + "&nbsp;&nbsp;" + esc(T("Search the Guide")));
-        findBtn.style.marginLeft = "16px";
+        findBtn = el("div", "chip" + (zone === "cat" && catAt === 1 && TV.shell.focusOn() === "view" ? " is-focused" : ""), TV.icon("search", 24) + "&nbsp;&nbsp;" + esc(TV.PORTRAIT ? T("Search") : T("Search the Guide")));        // (2.5) short on a phone: it cut the category's name
+        findBtn.style[TV.RTL ? "marginRight" : "marginLeft"] = "16px";
         cr.appendChild(findBtn);
         top.appendChild(cr);
+        TV.grow(catBtn); TV.grow(findBtn);
         if (!ch) return;
         var real = p && !p[4];
         top.appendChild(el("div", "guide__title", esc(real ? p[2] : ch.name)));
@@ -206,7 +209,9 @@
         clearTimeout(previewTimer);
         var ch = chans[row];
         // Keep the Channel in the Guide: the one you were watching goes on behind, OK changes it (#35)
-        if (!ch || playingId === ch.id || !TV.pref("autoPreview") || TV.pref("guideKeep") || pipOn()) return;
+        // (2.5) nor on a phone, as in Live TV (js/live.js): a channel started by itself, with its sound, and its picture lay
+        // across the middle of the grid
+        if (!ch || TV.PHONE || playingId === ch.id || !TV.pref("autoPreview") || TV.pref("guideKeep") || pipOn()) return;
         previewTimer = setTimeout(function () {
             if (!visible) return;
             playingId = ch.id;
@@ -263,10 +268,16 @@
             });
         } });
     }
+    // the playlist's category shown (not Favorites, All Channels nor one of your groups)
+    function heldCat() {
+        if (catId === "fav" || catId === "all" || catId === "own" || String(catId).indexOf("grp:") === 0) return null;
+        var c = D.catOf({ cat: catId });
+        return c && c.kind ? c : null;
+    }
     function toCategory() { row = 0; zone = "cat"; lens = false; catAt = 0; TV.sound.tick(); drawRows(); markFocus(); }
     function pickCategory() {
         TV.live.pickCategory(catId, function (c) { TV.setPref("liveCat", c.id); load(true); zone = "grid"; markFocus(); },
-                             [{ id: "fav", name: T("Favorites") }, { id: "all", name: T("All Channels") }].concat(D.chanGroups().map(function (g) { return { id: "grp:" + g.id, name: g.name, count: g.ids.length }; })));
+                             [{ id: "fav", name: T("Favorites") }, { id: "all", name: T("All Channels") }].concat(D.chanGroups().map(function (g) { return { id: "grp:" + g.id, name: g.name, count: g.ids.length }; }), TV.own && TV.own.show() ? [{ id: "own", name: T("Your Channels"), count: TV.own.count() }] : []));
     }
 
     /* (2.3) ◀ or ▶ held: a day before or after at the same hour, a day at a time while the key stays down, its name in a
@@ -301,6 +312,7 @@
 
     var view = {
         show: function () {
+            TV.bg("");                    // (3.1) the picture of Home's last title stayed behind the channels
             if (!root) build();
             visible = true;
             sizeGrid();
@@ -311,7 +323,7 @@
             load();
             if (pipOn()) return;                              // (2.0) a video in the corner stays there: no picture here meanwhile
             if (on) TV.player.setRect(RECT);
-            else if (!overlay && TV.pref("guideKeep")) {      // from the player (#73), the channel already plays: nothing restarts
+            else if (!overlay && !TV.PHONE && TV.pref("guideKeep")) {      // from the player (#73), the channel already plays: nothing restarts
                 var last = D.channel(TV.pref("lastChannel"));
                 if (last) { playingId = last.id; TV.live.playChannel(last, RECT); }
             }
@@ -321,7 +333,8 @@
             document.body.classList.remove("in-guide");
             // To Live TV: the channel goes on there (js/live.js finds it playing and keeps it)
             if (next === "live" && TV.live.current()) return;
-            if (!TV.osd.playing() && !TV.multiview.isOpen()) { TV.player.stop(); playingId = null; }
+            // (2.5) and Live TV told: it thought the channel still played, its picture stayed black without a Play button
+            if (!TV.osd.playing() && !TV.multiview.isOpen()) { TV.player.stop(); playingId = null; TV.live.stopped(); }
         },
         enter: function () { zone = "grid"; lens = false; markFocus(); schedulePreview(); },
         // back from full screen (js/live.js): the channel that goes on, and the Guide's line on it (zapped in full screen,
@@ -330,6 +343,8 @@
             playingId = id;
             for (var i = 0; i < chans.length; i++) if (chans[i].id === id) { if (i !== row) { row = i; drawRows(); markFocus(); } break; }
         },
+        // the sleep timer (js/osd.js) stopped it: its mark goes, and no preview starts until you move
+        stopped: function () { clearTimeout(previewTimer); playingId = null; if (visible) { drawRows(); markFocus(); } },
         blur: function () { markFocus(); },
         key: function (code) {
             var K = TV.KEY;
@@ -361,7 +376,8 @@
                     var target = p ? p[0] - 60000 : focusTime - 30 * 60000;
                     // as far back as the channel's replay goes (up to 30 days), else two hours
                     var rc = chans[row] && TV.catchup ? TV.catchup.archOf(chans[row]) : chans[row], back = rc && rc.arch && TV.catchup && TV.catchup.can(rc, Date.now() - 60000) ? Math.min(30, rc.arch) * 86400000 : 2 * 3600000;
-                    if (target < Date.now() - back) { TV.sound.edge(); return true; }
+                    // (2.4, a user's mail) as far back as it goes: the categories, without going up to the first channel
+                    if (target < Date.now() - back) { TV.sound.tick(); pickCategory(); return true; }
                     focusTime = Math.max(target, t0 - 1);
                     if (focusTime < t0) { t0 -= 30 * 60000; drawRuler(); drawRows(); } else markFocus();
                     var c2 = focusedCell(); if (c2) focusTime = Math.max(c2._p[0], t0);
@@ -373,7 +389,11 @@
                     var cc = focusedCell(), pp = cc && cc._p;
                     focusTime = pp ? pp[1] + 1 : focusTime + 30 * 60000;
                     if (focusTime > Math.max(Date.now() + 24 * 3600000, farDay)) { focusTime = pp ? pp[0] : focusTime; TV.sound.edge(); return true; }
-                    if (xOf(focusTime) > GRID_W - 200) { t0 += 60 * 60000; drawRuler(); drawRows(); } else markFocus();
+                    // as many hours on as it takes to see it: after a programme longer than the grid, one hour was not enough and
+                    // the focus went back to the first programme in sight
+                    var on = 0;
+                    while (xOf(focusTime) > GRID_W - 200) { t0 += 60 * 60000; on++; }
+                    if (on) { drawRuler(); drawRows(); } else markFocus();
                     TV.sound.tick(); return true;
                 }
             }
@@ -387,7 +407,7 @@
             if (!p || (p[0] <= Date.now() && p[1] > Date.now()) || p[4]) { playingId = ch.id; TV.live.play(ch, chans); return; }
             // over, and the provider keeps it: its replay (issue #10); not one it marks as not kept (#75)
             if (p[1] <= Date.now() && !p[6] && TV.catchup && TV.catchup.can(ch, p[0])) { TV.catchup.play(ch, p); return; }
-            if (p[1] <= Date.now()) { TV.toast(T("This programme is over")); return; }
+            if (p[1] <= Date.now()) { TV.toast(T("This program is over")); return; }
             TV.menu(p[2], [{ label: T("Watch {ch} Now", { ch: ch.name }), icon: "play", run: function () { playingId = ch.id; TV.live.play(ch, chans); } }].concat(remindItems(ch, p)));
         },
         /* From the full-screen player: the guide opens on that channel, which goes on playing behind it */
@@ -433,9 +453,18 @@
             if (o.tab) TV.shell.go(o.tab, true);
             return true;
         },
-        canHold: function () { return zone === "grid" && !!chans[row]; },
+        // (2.4) the CH LIST key, or a key you gave it (js/app.js "categories")
+        categories: function () { if (!visible) return false; pickCategory(); return true; },
+        // (2.4) OK held on the category's button: all its channels in Favorites (as in Live TV), hide it
+        canHold: function () { return zone === "grid" ? !!chans[row] : zone === "cat" && !lens && catAt === 0 && !!heldCat(); },
         longOk: function () {
+            if (zone === "cat") {
+                var hc = heldCat();
+                if (hc) TV.categoryMenu(hc, function () { load(true); markFocus(); }, TV.live.catFavItem ? TV.live.catFavItem(hc) : []);
+                return;
+            }
             var ch = chans[row], fav = D.isFav(ch.id);
+            if (ch.own && TV.own) { TV.own.menu(ch, { after: function () { load(true); markFocus(); }, back: function () { TV.live.play(ch, chans); } }); return; }
             // the programme focused, kept by the provider: its replay first (issue #10)
             var c0 = focusedCell(), p0 = c0 && c0._p, replay = p0 && !p0[4] && !p0[6] && p0[0] <= Date.now() && TV.catchup && TV.catchup.can(ch, p0[0]);
             TV.menu(ch.num + "  " + ch.name, (replay ? [{ label: p0[1] <= Date.now() ? T("Watch the Replay") : T("Start Over"), icon: "restart", run: function () { TV.catchup.play(ch, p0); } }] : []).concat([
@@ -472,7 +501,7 @@
         if (visible) drawRows();
     }
     function remindItems(ch, p) {
-        if (!p || p[4] || p[0] <= Date.now()) return [];
+        if (!p || p[4] || p[0] <= Date.now() || ch.own) return [];
         if (reminded(ch, p)) return [{ label: T("Remove the Reminder"), icon: "bell", run: function () { unremind(ch, p); } }];
         return [{ label: T("Remind Me"), icon: "bell", run: function () { remind(ch, p, false); } },
                 { label: T("Remind Me of Every “{title}”", { title: p[2] }), icon: "bell", run: function () { remind(ch, p, true); } }];
@@ -506,7 +535,7 @@
         ] });
     }
     setInterval(checkReminders, 20000);
-    TV.reminders = { items: remindItems, has: reminded, list: function () { return reminders.slice(); } };
+    TV.reminders = { items: remindItems, has: reminded, list: function () { return reminders.slice(); }, day: dayLabel };
 
     TV.epg.onUpdate(function () { if (visible && !TV.osd.isOpen() && !TV.multiview.isOpen()) drawRows(); });
     setInterval(function () { if (visible) { drawRuler(); } }, 60000);
