@@ -557,6 +557,8 @@
     function standRest() {
         var it = standFor;
         if (!it || !visible || !standing()) return;
+        // an arrow held: its steps can come further apart than REST, and a picture at each of them made the row stutter
+        if (TV.isHeld()) { standTimer = setTimeout(standRest, 60); return; }
         var x = it.item || it, had = isTitle(x) && !!TV.meta.known(x);
         if (TV.SMALL) standDraw(false);
         standPic(it, standKind).then(function (url) {

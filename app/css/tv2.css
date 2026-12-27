@@ -1897,7 +1897,7 @@ html.is-portrait .match__tabs.seg { max-width: var(--cw); }
 .stand .hero__desc { -webkit-line-clamp: 2; min-height: 0; margin-bottom: 0; }
 .home.is-stand .row { transition: opacity 200ms ease; }
 .home.is-stand .row.is-above { opacity: 0; pointer-events: none; }
-.home.is-stand.is-rows .hero { pointer-events: none; }
+.home.is-stand.is-rows .hero { opacity: 0; pointer-events: none; }                 /* with a mouse or a finger too (.is-touch keeps it) */
 .bg.is-quick .bg__img { transition-duration: 180ms; }
 .reduce-motion .stand, .reduce-motion .home.is-stand .row { transition: none; }
 .reduce-motion .stand__in.is-new { animation: none; }
