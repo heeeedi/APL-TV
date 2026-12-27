@@ -397,9 +397,10 @@
        LG, where the banner only has titles for all audiences, it lost its titles one after the other, then vanished. The ones
        behind it (reserve) now take the place, and the banner's titles are looked at ahead, one at a time, when nothing moves */
     var reserve = [], vetting = null, vetAsked = {};
-    function interleave(m, s, tag) {
+    // alone: the movies' row is hidden, so the series one after the other
+    function interleave(m, s, tag, alone) {
         var out = [];
-        for (var i = 0; i < Math.max(m.length, s.length); i++) { if (m[i]) out.push(m[i]); if (s[i] && out.length % 3 === 2) out.push(s[i]); }
+        for (var i = 0; i < Math.max(m.length, s.length); i++) { if (m[i]) out.push(m[i]); if (s[i] && (alone || out.length % 3 === 2)) out.push(s[i]); }
         out.forEach(function (x) { why[x.id] = tag; });
         return out;
     }
@@ -427,19 +428,29 @@
         add.forEach(function (x, n) { out.splice(Math.min(out.length, 2 + n * 2), 0, x); });
         return out;
     }
+    /* (3.6.2, #159) A row hidden from Home (Settings > Home) stays out of the banner too, as Top Picks for You did: with
+       New Movies hidden, the banner of a TV stick (new titles only, below) went on showing them, "New Movie" written over
+       each. Nor under another name: the last titles added leave out the new ones of a hidden row. */
+    var ROW_OF = { trendmovies: "trendmovies", trendseries: "trendseries", newmovies: "newmovies", newseries: "newshows" };
+    function forBanner(kind, g) {
+        if (ROW_OF[g + kind] && rowHidden(ROW_OF[g + kind])) return [];
+        var l = D.itemsIn(kind, g), since = new Date().getFullYear() - 1;
+        return g === "recent" && rowHidden(ROW_OF["new" + kind]) ? l.filter(function (x) { return !(x.year >= since); }) : l;
+    }
     function pickFeatured() {
         why = {};
         // little memory (core.js TV.SMALL): the new releases only (the trending titles need the whole catalog indexed)
-        var out = TV.SMALL ? [] : interleave(mixed(D.itemsIn("movies", "trend").slice(0, 24)).slice(0, 12), mixed(D.itemsIn("series", "trend").slice(0, 14)).slice(0, 8), "trend");
-        if (out.length < 6) out = out.concat(interleave(mixed(D.itemsIn("movies", "new").slice(0, 24)).slice(0, 12), mixed(D.itemsIn("series", "new").slice(0, 14)).slice(0, 8), "new").filter(function (x) { return out.indexOf(x) < 0; }));
+        var out = TV.SMALL ? [] : interleave(mixed(forBanner("movies", "trend").slice(0, 24)).slice(0, 12), mixed(forBanner("series", "trend").slice(0, 14)).slice(0, 8), "trend", rowHidden("trendmovies"));
+        if (out.length < 6) out = out.concat(interleave(mixed(forBanner("movies", "new").slice(0, 24)).slice(0, 12), mixed(forBanner("series", "new").slice(0, 14)).slice(0, 8), "new", rowHidden("newmovies")).filter(function (x) { return out.indexOf(x) < 0; }));
         // (iPhone 08/12) nothing new nor trending (an M3U without dates, a catalog of old films): the best rated titles, else
         // the last ones added, called Featured. The banner was hidden and Home began with a row
         if (!out.length && !TV.SMALL) out = interleave(mixed(D.itemsIn("movies", "top").slice(0, 24)).slice(0, 12), mixed(D.itemsIn("series", "top").slice(0, 14)).slice(0, 8), "pick");
-        if (!out.length) out = interleave(D.itemsIn("movies", "recent").slice(0, 12), D.itemsIn("series", "recent").slice(0, 8), "pick");
+        if (!out.length) out = interleave(forBanner("movies", "recent").slice(0, 12), forBanner("series", "recent").slice(0, 8), "pick");
+        if (!out.length) out = interleave(D.itemsIn("movies", "recent").slice(0, 12), D.itemsIn("series", "recent").slice(0, 8), "pick");      // nothing else: never an empty top
         var known = TV.meta.bannerKnown || function () {};
         [["trend", "trend"], ["new", "new"], ["top", "pick"], ["recent", "pick"]].forEach(function (g) {
             if (TV.SMALL && g[0] !== "new" && g[0] !== "recent") return;
-            var m = D.itemsIn("movies", g[0]).slice(0, 40), s = D.itemsIn("series", g[0]).slice(0, 24), i;
+            var m = forBanner("movies", g[0]).slice(0, 40), s = forBanner("series", g[0]).slice(0, 24), i;
             for (i = 0; i < Math.max(m.length, s.length); i++) [m[i], s[i]].forEach(function (x) { if (x && out.indexOf(x) < 0) { out.push(x); if (!why[x.id]) why[x.id] = g[1]; } });
         });
         // titles already known to have an adult rating stay out of the banner (see TV.meta.bannerSafe)
@@ -1250,7 +1261,7 @@
 
         }
         // (2.3) Tonight (js/tonight.js): what those channels show this evening, the films first
-        if (TV.tonight && !rowHidden("tonight")) addRow(TV.tonight.title(), TV.tonight.items(), "tonight", { rid: "tonight", make: TV.tonight.card });
+        if (TV.tonight && !rowHidden("tonight")) addRow(TV.tonight.title(), TV.tonight.items(), "tonight", { rid: "tonight", height: 290, make: TV.tonight.card });
         // (2.6) js/learn.js: the words to review today, only when there are some
         if (TV.learn && !rowHidden("words")) addRow(T("My Words"), TV.learn.due().slice(0, 20), "word", { rid: "words", height: 290, make: TV.learn.card });
         var ml = D.itemsIn("movies", "mylist").concat(D.itemsIn("series", "mylist"));

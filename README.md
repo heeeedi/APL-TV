@@ -47,6 +47,9 @@ Then add your playlist: on a TV, APL TV shows a QR code and you type your link o
 
 ## What's new
 
+- **Pictures of what is on**: the cards of Live TV, the page behind them and Tonight show the program's own picture. The **TV Guide** says more at the top: the channel's logo, the genre, the age rating, the episode, the score and the plot. You choose how many past and upcoming days it holds.
+- **Live TV and the TV Guide your way**: the channels as a wall of large pictures, the categories in a column on the left, more channels on screen with compact rows, and channel numbers you can turn off. In the guide, a wide column for long names, or no names at all, and new episodes have their NEW tag.
+- **Multiview, a small one on top**: one channel or movie on the whole screen, a small one over it in the corner (computers, phones, tablets, Android TVs and the browser). The names on the videos can be hidden.
 - **Your debrid service as a library**: sign in to Real-Debrid, AllDebrid, Premiumize or TorBox with a code, find what your account holds in **My Cloud**, and use several services that take over from each other.
 - **Opening Cards**: a poster you stay on opens into a wide picture, or a much larger one if you like, and plays its trailer. Movies and series from portals, addons and media servers start sooner.
 - **Podcasts**: video and audio shows, search, speed and your place in each episode, without any playlist.
@@ -60,7 +63,7 @@ Then add your playlist: on a TV, APL TV shows a QR code and you type your link o
 - **Downloads**: movies and episodes of your own Jellyfin, Emby or Plex server, kept on your phone, tablet or computer to watch without a network.
 - **Your history, brought with you**: tick what you already watched on Letterboxd, Netflix or IMDb, and **send a link to the TV** from your phone.
 - **Your Channels**: your movies and series as TV channels, with something already playing. Make your own from titles you choose, an actor, a saga, a genre, one series or the documentary topics you like, or take a ready-made one.
-- **Your own files**: movies and series in a folder or on a USB drive, with their posters, episodes and subtitles, in a tab of their own (Windows, Mac, Linux and Android).
+- **Your own files**: movies and series in a folder or on a USB drive, with their posters, episodes and subtitles, in a tab of their own. A folder on Windows, Mac, Linux and Android; a USB drive on Samsung and LG TVs too.
 - **Showtime and the Cinema Passport**: a dark cinema, the lights down, one or two trailers and a countdown before your movie, with a ticket; stamps, a world map and a card each month for all you watched.
 - **Together**: choose a movie by swiping on your phones, talk while you watch, a list for the evening.
 - **Ask APL TV** in your own words, **find a scene** from a line you remember, **learn a language** with your series.
@@ -69,7 +72,7 @@ Then add your playlist: on a TV, APL TV shows a QR code and you type your link o
 - **Leave the app, keep the video**: on Android phones and tablets, your channel, movie or episode goes on in Android's small window, with its subtitles.
 - **Several playlists, easier to tell apart**: each one's name comes before its categories in Live TV, Movies, Series and the Guide.
 - **Better playback**: quality marks beside the title, preview pictures when you move in a movie, skips of 10 to 30 seconds, a volume for each channel, Night Mode, Sharper Picture.
-- **Simplified Chinese**; **Arabic**, from right to left everywhere; profile pictures; categories of its own for each profile; about 60 more streaming services found in your playlists.
+- **Catalan**; **Portuguese of Portugal**; **Simplified and Traditional Chinese**; **Arabic**, from right to left everywhere; profile pictures; categories of its own for each profile; about 60 more streaming services found in your playlists.
 - **On every screen**: TVs, iPhone, iPad, Android phones and tablets, Windows (it now updates itself), Mac, Linux, the Steam Deck and [APL TV Web](http://web.aplsuite.com), with an optional APL TV account that keeps your profiles, Continue Watching and My List in step, encrypted on your screen first.
 
 The details of each new version are in [Releases](../../releases).
@@ -131,7 +134,7 @@ The same app on every screen: same look, same features, same updates.
 - **Voice with Alexa.** The small [APL TV skill](alexa-skill/) brings your searches and channels to APL TV: "Alexa, ask APL TV to put on M6".
 - **Automatic updates.** On TVs and computers, APL TV checks this repository every 6 hours and updates itself when nothing is playing; your playlists and settings stay. Store versions are updated by their store. Settings › Updates, with a Stable or Beta channel.
 - **Send a Report and crash reports**, never without your OK.
-- English, French, German, Spanish, Italian, Polish, Brazilian Portuguese, Turkish, Arabic and Simplified Chinese (it follows your screen's language).
+- English, French, German, Spanish, Italian, Polish, Portuguese (Brazil and Portugal), Catalan, Turkish, Arabic and Chinese, Simplified and Traditional (it follows your screen's language).
 
 ## Sports
 

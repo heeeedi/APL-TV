@@ -742,9 +742,11 @@ final class Helper {
             if (b == null || !b.optString("url").matches("(?i)^https?://.*")) { json(out, r, 400, err("bad request")); return; }
             learnUa(b);
             Epg e;
-            try { e = loadXmltv(b.getString("url")); } catch (Exception x) { json(out, r, 502, err(x.getMessage())); return; }
             long now = System.currentTimeMillis();
             long from = b.optLong("from", now - 3 * 3600 * 1000L), to = b.optLong("to", now + 24 * 3600 * 1000L);
+            // wide: these very hours (days chosen in Settings > TV Guide); without it, the copy as it is (a match far away reads nothing again)
+            boolean wide = b.optInt("wide") == 1;
+            try { e = loadXmltv(b.getString("url"), wide ? from : Long.MAX_VALUE, wide ? to : 0); } catch (Exception x) { json(out, r, 502, err(x.getMessage())); return; }
             /* (2.0.3) plots and pictures only for the programmes starting before descUntil: a big guide's answer for thousands of
                channels was tens of MB, all read at once by the page (a Fire TV Stick with 0.9 GB closed while reading it) */
             long descUntil = b.optLong("descUntil", Long.MAX_VALUE);
@@ -2361,7 +2363,7 @@ final class Helper {
     /** The language of the phone's pages (tools/make-android.py makes them in English, French, Polish, Italian, Portuguese, German, Turkish, Spanish, Arabic and Chinese). */
     private static String pageLang(String lang) {
         String l = lang == null ? "" : lang.toLowerCase(Locale.US);
-        return l.startsWith("fr") ? "fr" : l.startsWith("pl") ? "pl" : l.startsWith("it") ? "it" : l.startsWith("pt") ? "pt" : l.startsWith("de") ? "de" : l.startsWith("tr") ? "tr" : l.startsWith("es") ? "es" : l.startsWith("ar") ? "ar" : l.startsWith("zh") ? "zh" : "en";
+        return l.startsWith("fr") ? "fr" : l.startsWith("pl") ? "pl" : l.startsWith("it") ? "it" : l.matches("pt[-_](pt|ao|mz|cv|gw|st|tl)\\b.*") ? "pt-pt" : l.startsWith("pt") ? "pt" : l.startsWith("de") ? "de" : l.startsWith("tr") ? "tr" : l.startsWith("es") ? "es" : l.startsWith("ar") ? "ar" : l.startsWith("zh") ? "zh" : "en";
     }
     private String editPage(String lang, String token) {
         String name = (token != null ? "edit-" : "edit-expired-") + pageLang(lang) + ".html";
@@ -2692,7 +2694,7 @@ final class Helper {
     /* ---------- XMLTV, read as it arrives ---------- */
     private static final class Prog { long st, sp; String title, desc, pic; }
     private static final class Epg {
-        long at, used; int count, cut; volatile boolean ready = false; Exception error;
+        long at, used, from, to; int count, cut; volatile boolean ready = false; Exception error;
         final Map<String, List<Prog>> chans = new HashMap<>();
         final Map<String, String> names = new HashMap<>();
     }
@@ -2705,7 +2707,12 @@ final class Helper {
         // (2.2, #105) a backdrop before the icon (often a poster), and the guide's TMDB id (js: service.js progPic)
         BACKDROP = Pattern.compile("<image\\b[^>]*\\btype=\"backdrop\"[^>]*>\\s*([^<\\s]+)\\s*</image>"), LANDPIC = Pattern.compile("<image\\b[^>]*\\borient=\"L\"[^>]*>\\s*([^<\\s]+)\\s*</image>"),
         TMDBID = Pattern.compile("<episode-num[^>]*system=\"themoviedb(?:\\.org)?\"[^>]*>\\s*(movie|tv)/(\\d+)", Pattern.CASE_INSENSITIVE),
+        GENRE = Pattern.compile("<category[^>]*>\\s*([^<\\s][^<]{0,59})</category>"), AGE = Pattern.compile("<rating[^>]*>\\s*<value>\\s*([^<\\s][^<]{0,11})</value>"),
         CDATA = Pattern.compile("<!\\[CDATA\\[(.*?)\\]\\]>", Pattern.DOTALL), ENT = Pattern.compile("&(amp|lt|gt|quot|apos|#(\\d+)|#x([0-9a-fA-F]+));");
+
+    // <new/>: never shown before. Always the last of progPic's lines, and sent alone for the hours without pictures (progs)
+    private static final Pattern NEW = Pattern.compile("<new\\s*/?>");
+    private static final String IS_NEW = "\nnew";
 
     private static String grab(Pattern p, String s) { Matcher m = p.matcher(s); return m.find() ? m.group(1) : null; }
     private static String progPic(String inner) {
@@ -2715,8 +2722,13 @@ final class Helper {
         url = url == null ? "" : decodeXml(url).trim();
         if (inner.contains("themoviedb")) {
             Matcher m = TMDBID.matcher(inner);
-            if (m.find()) return url + "\ntmdb:" + m.group(1).toLowerCase() + "/" + m.group(2);
+            if (m.find()) url += "\ntmdb:" + m.group(1).toLowerCase() + "/" + m.group(2);
         }
+        // its genre and its age rating, for the Guide's header (js/epg.js factsOf)
+        String cat = decodeXml(grab(GENRE, inner)).trim(), age = decodeXml(grab(AGE, inner)).trim();
+        if (!cat.isEmpty()) url += "\ncat:" + cat;
+        if (!age.isEmpty()) url += "\nage:" + age;
+        if (NEW.matcher(inner).find()) url += IS_NEW;
         return url.isEmpty() ? null : url;
     }
     /* A programme's episode, put before its plot (#67), as in service.js: <episode-num system="onscreen"> ("S13E06"),
@@ -2879,15 +2891,23 @@ final class Helper {
     }
     // not kept: over before from, or starting after to (one without its end: started more than a day before from)
     private static boolean skip(long st, long sp, long from, long to) { return (sp > st ? sp < from : st < from - 86400000L) || st > to; }
-    private Epg loadXmltv(String target) throws Exception {
+    /* wantFrom, wantTo: the hours asked (Settings > TV Guide: up to 7 days each way). A copy read for fewer is read again */
+    private Epg loadXmltv(String target, long wantFrom, long wantTo) throws Exception {
         Epg mine = new Epg(), e = epgCache.putIfAbsent(target, mine);
         if (e != null) {
             synchronized (e) { while (!e.ready) e.wait(1000); }
-            if (e.error == null && System.currentTimeMillis() - e.at < 3 * 3600 * 1000L) { e.used = System.currentTimeMillis(); return e; }
+            // (4 hours less will do at the end: a copy up to 3 hours old ends that much sooner)
+            if (e.error == null && System.currentTimeMillis() - e.at < 3 * 3600 * 1000L && e.from <= wantFrom && e.to >= wantTo - 4 * 3600 * 1000L) { e.used = System.currentTimeMillis(); return e; }
             epgCache.remove(target, e);
-            return loadXmltv(target);
+            // (3.6) read again for more hours: with those it had too (the past days asked, then the days to come: read again each time)
+            if (e.error == null && e.to > 0) {
+                long week = 8 * 86400 * 1000L, t = System.currentTimeMillis();
+                return loadXmltv(target, Math.min(wantFrom, Math.max(e.from, t - week)), Math.max(wantTo, Math.min(e.to, t + week)));
+            }
+            return loadXmltv(target, wantFrom, wantTo);
         }
-        final long from = System.currentTimeMillis() - 6 * 3600 * 1000L, to = System.currentTimeMillis() + 3 * 86400 * 1000L;
+        final long from = Math.min(System.currentTimeMillis() - 6 * 3600 * 1000L, wantFrom), to = Math.max(System.currentTimeMillis() + 3 * 86400 * 1000L, wantTo);
+        mine.from = from; mine.to = to;
         final Room room = new Room();
         log("epg: loading " + redact(target));
         try {
@@ -2904,7 +2924,7 @@ final class Helper {
                 if (ch.isEmpty()) return;
                 Prog p = new Prog();
                 p.st = st; p.sp = sp; p.title = decodeXml(grab(TITLE, inner));
-                if (room.light) p.desc = "";
+                if (room.light) { p.desc = ""; if (NEW.matcher(inner).find()) p.pic = IS_NEW; }
                 else { p.desc = withEp(inner, p.title, decodeXml(grab(DESC, inner))); p.pic = progPic(inner); }
                 List<Prog> l = mine.chans.get(ch);
                 if (l == null) { l = new ArrayList<>(); mine.chans.put(ch, l); }
@@ -2960,6 +2980,7 @@ final class Helper {
             boolean full = p.st < descUntil;
             sb.append('[').append(p.st).append(',').append(p.sp).append(',').append(JSONObject.quote(p.title)).append(',').append(JSONObject.quote(full ? p.desc : ""));
             if (full && p.pic != null) sb.append(',').append(JSONObject.quote(p.pic));        // (2.0) the programme's picture, for the channel cards
+            else if (p.pic != null && p.pic.endsWith(IS_NEW)) sb.append(',').append(JSONObject.quote(IS_NEW));
             sb.append(']');
         }
         sb.append(']');
@@ -3010,7 +3031,7 @@ final class Helper {
             if (st == 0 || skip(st, sp, from, to) || room.full) return;
             Prog p = new Prog();
             p.st = st; p.sp = sp; p.title = decodeXml(grab(TITLE, inner));
-            if (room.light) p.desc = "";
+            if (room.light) { p.desc = ""; if (NEW.matcher(inner).find()) p.pic = IS_NEW; }
             else { p.desc = withEp(inner, p.title, decodeXml(grab(DESC, inner))); p.pic = progPic(inner); }
             for (String n : who) { List<Prog> l = out.get(n); if (l == null) { l = new ArrayList<>(); out.put(n, l); } l.add(p); }
             if ((++count[0] & 2047) == 0) room(room, null);

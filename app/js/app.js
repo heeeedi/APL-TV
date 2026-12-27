@@ -11,7 +11,7 @@
     "use strict";
 
     var TV = global.TV, el = TV.el, esc = TV.esc, T = TV.t, D = TV.data;
-    TV.VERSION = "3.5.0";
+    TV.VERSION = "3.7.1";
     // a store's package (TV.STORE): no price nor link to buy elsewhere, the stores' rule
     TV.DONATE = TV.STORE ? "" : "https://aplsuite.com/supporter";     // (2.2.1) the Supporter page (Settings > About, the note now and then), was Ko-fi
     var BASE = [
@@ -206,7 +206,7 @@
         var cur = tabEls[TABS.map(function (t) { return t.id; }).indexOf(barTab(current))];
         // (2.1.2) only for a tab the capsule shows: Settings' tab is hidden on a phone (tab--off), and scrolled there (a
         // playlist's form, typing in it) the capsule shrank to nothing, a 6-point sliver in the corner, the tabs gone
-        on = !!on && TV.PORTRAIT && !!cur && inGlass(cur) && !cur.classList.contains("tab--off") && !lensHeld;
+        on = !!on && !(TV.glassBar && TV.glassBar()) && TV.PORTRAIT && !!cur && inGlass(cur) && !cur.classList.contains("tab--off") && !lensHeld;
         if (on === nav.classList.contains("is-mini")) return;
         nav.classList.toggle("is-mini", on);
         clearTimeout(miniT);
@@ -514,6 +514,7 @@
     TV.shell = {
         screen: screen, go: go, toTabs: toTabs, toView: toView, step: step,
         focusOn: function () { return focusOn; },
+        pages: function () { return TABS.filter(function (t) { return t.id !== "search" && t.id !== "settings"; }).map(function (t) { return { id: t.id, label: t.label }; }); },
         // (2.3) Home from the phone's remote (js/remote.js): APL TV's Home as the remote's Home key, never out to the launcher
         home: function () { if (!atRest()) homeKey(); },
         // (2.3) the page can take the keys without a question first (Settings locked by a code, a kid's profile): js/touch.js
@@ -533,7 +534,7 @@
         // a tab by its name, and the one the bar shows (js/glass.js: an iPhone's bar drawn by iOS)
         tapId: function (id) { var i = TABS.map(function (t) { return t.id; }).indexOf(id); return i >= 0 && !!tabEls[i] && TV.shell.tapTab(tabEls[i]); },
         barSel: function () { return barTab(current); },
-        lensGrab: lensGrab, lensMove: lensMove, lensDrop: lensDrop, barMini: barMini,
+        lensGrab: lensGrab, lensMove: lensMove, lensDrop: lensDrop, barMini: barMini, supportNote: supportNote,
         // (2.1) a phone's top: the switch Channels | Guide | Sports, and your picture (Settings)
         openTab: function (id) {
             if (TV.topNav() !== screen || TABS.map(function (t) { return t.id; }).indexOf(id) < 0) return false;
@@ -847,6 +848,8 @@
     /* (2.2.1) Now and then (one start after about 7 days of use), a word on what keeps APL TV going and the Supporter
        page as a code to scan. Only Close: on purpose, nothing switches it off. Never for a Supporter or Lifetime account,
        never on a kid's profile, during the first setup, over a picture or over another question (it waits, then gives up). */
+    var usedAt = 0;
+    ["pointerdown", "pointermove", "touchmove", "wheel", "keydown"].forEach(function (k) { document.addEventListener(k, function () { usedAt = Date.now(); }, true); });
     function supportNote(tries) {
         tries = tries || 0;
         if (!TV.DONATE || !TV.qr || (TV.supporter && TV.supporter()) || (TV.profiles && TV.profiles.isKid && TV.profiles.isKid())) return;
@@ -855,24 +858,11 @@
         if (st.day !== today) { st.day = today; st.days = (st.days || 0) + 1; TV.save("supportNote", st); }
         if (st.days < 7) return;
         if (busy() || TV.topNav() !== screen || TV.$("alert").classList.contains("is-open")) { if (tries < 30) setTimeout(function () { supportNote(tries + 1); }, 60000); return; }
+        // (3.7.1) never under the finger or between two presses: it came up in the middle of a scroll
+        if (Date.now() - usedAt < 6000) { setTimeout(function () { supportNote(tries); }, 3000); return; }
         st.days = 0; TV.save("supportNote", st);
         TV.log("support note shown");
-        dropIfBusy(TV.alert({ title: T("Support APL TV"),
-            message: TV.TOUCH ? T("APL TV is free, with no ads, and made by one person. Its guides, sports, account sync and updates run on servers paid for every month. Becoming a Supporter keeps them running and new versions coming: the address below opens the Supporter page. Thank you!")
-                : T("APL TV is free, with no ads, and made by one person. Its guides, sports, account sync and updates run on servers paid for every month. Becoming a Supporter keeps them running and new versions coming: scan the code with your phone's camera. Thank you!"),
-            node: supportCode(), buttons: [{ label: T("Close") }] }));
-    }
-    /* (2.4) the Supporter page: its code to scan on a TV; on a phone or a computer (nothing there to scan it with) its
-       address instead, which opens it in the browser (the note above keeps Close as its only button) */
-    function supportCode() {
-        var box = el("div", "alert__qr"), addr = TV.DONATE.replace(/^https?:\/\//, ""), url = el("div", "alert__qrurl" + (TV.TOUCH ? " is-link" : ""), esc(addr));
-        if (!TV.TOUCH) box.appendChild(TV.qr.canvas(TV.DONATE, 360));
-        else {
-            url.setAttribute("data-own-touch", "");             // js/touch.js leaves the tap to it
-            url.onclick = function () { if (!(TV.openSite && TV.openSite(TV.DONATE))) TV.toast(addr); };
-        }
-        box.appendChild(url);
-        return box;
+        dropIfBusy(TV.supportCard());
     }
     function dropIfBusy(close) {
         var root = TV.$("alert"), box = root.firstChild, slow = Date.now() + 30000;
@@ -957,6 +947,7 @@
         } else if (!on && w) { w.parentNode.removeChild(w); fitTop(); }
     });
     function boot() {
+        TV.booting = true;                  // (3.6, #449) all the code ran: js/core.js gives a slow start more time
         TV.registerKeys();
         buildTabs();
         // the tabs' words are their own width once the font has come
@@ -988,6 +979,7 @@
     }
     function startData() {
         var bootMsg = TV.$("bootMsg");
+        setTimeout(function () { if (document.body.classList.contains("is-booting") && !bootMsg.textContent) bootMsg.textContent = T("Starting…"); }, 6000);
         TV.log("profile " + TV.profiles.current().id + (TV.profiles.isKid() ? " (kids, up to " + TV.profiles.kidAge() + ")" : ""));
         /* (2.1.3, #116) each profile its own language: the page was made in the language of the profile of the last time.
            The one chosen now (Who's Watching, APL Launcher's) speaks another: APL TV starts again in it, on this profile
@@ -1015,7 +1007,8 @@
         D.start(function (m) { bootMsg.textContent = m; global.TV_BOOT_OK = true; }).then(warmGuide).then(function () {
             D.loadKidTitles();
             var hasData = D.sources().length && D.catalog() && (D.catalog().live.chans.length || D.catalog().movies.items.length);
-            var tab = TV.pref("startTab") || "home";
+            var tab = TV.pref("startTab") || "home", always = /^tab:(.+)$/.exec(TV.pref("startPlay") || "");
+            if (always) tab = always[1];                  // (3.6.2, #223) Settings > Playback > When APL TV Opens: always this page
             if (tab === "settings" || tab === "search" || !TV.views[tab] || !TABS.some(function (t) { return t.id === tab; })) tab = "home";
             go(hasData ? tab : "home", true);
             // (2.3) Simple TV: its channels full screen, nothing else offered (js/simpletv.js)

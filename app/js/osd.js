@@ -97,7 +97,7 @@
     function renderRow(c) {
         var r = el("div", "crow"), n = TV.epg.now(c), cur = n && n.cur, logo = el("div", "crow__logo");
         TV.logoBox(logo, c);
-        r.appendChild(el("div", "crow__num", String(c.num)));
+        if (TV.chNum(c)) r.appendChild(el("div", "crow__num", TV.chNum(c)));
         r.appendChild(logo);
         var txt = el("div", "crow__txt");
         txt.innerHTML = "<div class='crow__name'>" + esc(c.name) + "</div><div class='crow__prog'>" + (cur ? esc(cur[2]) : "&nbsp;") + "</div>" +
@@ -1233,7 +1233,7 @@
         bar.innerHTML = "";
         bar.appendChild(logo);
         var txt = el("div", "osd__txt");
-        txt.innerHTML = "<div class='osd__ch'><span class='badge'>" + ch.num + "</span><b>" + esc(ch.name) + "</b>" + (ch.q ? "<span class='badge'>" + esc(ch.q) + "</span>" : "") +
+        txt.innerHTML = "<div class='osd__ch'>" + (TV.chNum(ch) ? "<span class='badge'>" + esc(TV.chNum(ch)) + "</span>" : "") + "<b>" + esc(ch.name) + "</b>" + (ch.q ? "<span class='badge'>" + esc(ch.q) + "</span>" : "") +
             (D.isFav(ch.id) ? "<span style='color:#ffd60a;display:flex'>" + TV.icon("star", 24) + "</span>" : "") + "</div>" +
             "<div class='osd__title'>" + esc(cur ? cur[2] : T("No program information")) + "</div>" + (TV.quality.on() ? "<div class='q-row'></div>" : "") +
             (cur ? "<div class='osd__time'><span>" + TV.hhmm(cur[0]) + "</span><div class='bar'><i style='width:" + Math.round(TV.epg.progress(cur) * 100) + "%'></i></div><span>" + TV.hhmm(cur[1]) + "</span><span>" +
@@ -1456,7 +1456,7 @@
         if (tsBehind()) items.unshift({ label: T("Back to Live"), icon: "fwd10", run: function () { tsCatchUp(); } });
         else if (tsOn()) items.unshift({ label: T("Pause Live TV"), icon: "pause", run: function () { tsPause(); } });
         sleepItem(items);
-        TV.menu(ch.num + "  " + ch.name, items);
+        TV.menu(TV.chTitle(ch), items);
     }
 
     /* ---------- timeshift: pause a channel, go back in it ----------
@@ -1478,7 +1478,7 @@
        but the protected ones (js/helper.js tsStart raw), a provider that takes its time to let go is asked again three times
        (TS_WAITS), and a channel that can't be kept pauses all the same, for a minute (tsHold). Never a bare refusal.
        tsNever: a channel's reason, once and for all; tsRefused: a playlist's provider that refused every time, until when */
-    var TS_WAITS = [700, 2500, 5500], TS_HOLD = 60000, tsNever = {}, tsRefused = {};
+    var TS_WAITS = [700, 2500, 5500], TS_HOLD = 60000, TS_LEAST = 3000, tsNever = {}, tsRefused = {};
     // the language heard now, else the one of Settings, every way to write it: a channel may send each one apart
     function tsLang() {
         var l = "", cur, p = TV.pref("audioLang");
@@ -1558,9 +1558,10 @@
     /* Behind live: paused, going back, or later than the few seconds the player always has (lag, measured when it starts at the edge) */
     function tsBehind() {
         if (!tsh) return false;
-        if (!tsh.auto || tsh.paused || tsTarget !== null) return true;
-        return tsh.start !== null && tsh.pos0 !== null && !tsh.edge && Date.now() - tsNow() > tsh.lag + 8000;
+        // (3.6.2, #244) back: you went back yourself, by a few seconds only: its bar and ▶ are there all the same
+        return !tsh.auto || tsh.paused || tsTarget !== null || !!tsh.back || tsFar();
     }
+    function tsFar() { return tsh.start !== null && tsh.pos0 !== null && !tsh.edge && Date.now() - tsNow() > tsh.lag + 8000; }
     // back to live without losing what is kept (automatic timeshift); a pause's copy ends
     /* (2.6, asked on Reddit) A stream that froze and went on stays late, by as much each time: the channel opened again */
     function jumpLive() {
@@ -1573,7 +1574,7 @@
         if (!tsh || !tsh.auto || !tsh.id) { tsLive(); return; }
         if (tsh.busy) return;
         tsTarget = null; clearTimeout(tsJumpTimer);
-        tsh.edge = true;
+        tsh.edge = true; tsh.back = false;
         tsPlayFrom(Date.now(), false);
     }
     /* { url, alt }: the address the helper is to keep, or null. fresh: the channel's own, else the one playing */
@@ -1689,14 +1690,20 @@
         if (tsh.start !== null && tsh.pos0 !== null && Date.now() - tsh.pausedAt < 60000) {
             var pos = TV.player.position() * 1000;
             tsh.start = tsh.at; tsh.pos0 = pos; tsh.paused = false;
+            TV.log("timeshift: goes on after " + Math.round((Date.now() - tsh.pausedAt) / 1000) + " s of pause");
             TV.player.resume(); drawLive(); show();
             return;
         }
+        TV.log("timeshift: goes on after " + Math.round((Date.now() - tsh.pausedAt) / 1000) + " s of pause, opened again there");
         tsPlayFrom(tsh.at, false);
     }
     function tsJump(dir, stepMs) {
         if (!tsh || tsh.busy || tsh.hold) return;
-        if (tsTarget === null) tsTarget = tsNow();
+        if (tsTarget === null) {
+            var at = tsNow();
+            if (dir < 0 && at - (tsh.from || 0) < TS_LEAST) { tsNothing(); return; }
+            tsTarget = at;
+        }
         var step = stepMs || (TV.isHeld() ? 3000 : 1000) * skipSec();
         tsTarget = Math.max(tsh.from || 0, Math.min(Date.now(), tsTarget + dir * step));
         TV.sound.tick(); drawLive(); show(0);
@@ -1704,9 +1711,19 @@
         tsJumpTimer = setTimeout(function () {
             var t = tsTarget; tsTarget = null;
             if (!tsh || t === null) return;
-            if (Date.now() - t < 6000 + (tsh.auto ? tsh.lag : 0)) { tsCatchUp(); return; }       // back at the live edge
+            var by = t - tsNow();
+            if (Math.abs(by) < 2000 && !tsh.paused) { drawLive(); show(); return; }          // there and back again: nothing to open
+            if (by > 0 && Date.now() - t < 6000 + (tsh.auto ? tsh.lag : 0)) { tsCatchUp(); return; }       // back at the live edge
+            tsh.back = by < 0 || !!tsh.back;
             tsPlayFrom(t, false);
         }, 800);
+    }
+    /* (3.6.2, #244) "It pauses all the time, but I can't go back": ◀ in the first seconds of a channel had nothing kept to go
+       back to, and opened it again at live each time, a cut for nothing. Said now, the picture goes on, and from three
+       seconds kept (TS_LEAST) ◀ goes back in them. The provider's replay, when there is one, is the way further back */
+    function tsNothing() {
+        TV.sound.edge(); drawLive(); show();
+        if (tsh.auto) TV.toast(T(startOverOf() ? "Nothing earlier yet: APL TV keeps a channel from the moment you open it. Further back: Start Over in the menu." : "Nothing earlier yet: APL TV keeps a channel from the moment you open it."));
     }
     function tsLive(quiet) {
         if (!tsh) return;
@@ -1761,10 +1778,28 @@
     }
 
     /* ---------- movies and episodes ---------- */
+    /* (3.6, crash report 453) A video that closed APL TV twice just after it was opened: said, and asked, before the third.
+       Android: a player with its own decoders first, when there is one */
+    function vodAsk(o) {
+        var xs = TV.ANDROID && !TV.IOS && TV.external && TV.external.others ? TV.external.others() : [];
+        function leave() { if (open && mode === "vod" && !pip) finish(); else if (o.onClose) o.onClose(); }
+        TV.log("this video closed APL TV " + TV.crash.vidClosed(o.url) + " times just after it was opened: asked first");
+        TV.alert({ title: T("This video keeps closing APL TV."), message: T("This screen may not be able to play it. Another version of it may work, if there is one."),
+            buttons: xs.map(function (p) { return { label: T("Open in {name}", { name: p.name }), run: function () { TV.external.vod(o, function () { leave(); }, p); } }; })
+                .concat([{ label: T("Play Anyway"), run: function () { o.anyway = true; vodPlay(o); } }, { label: T("Close"), run: leave }]),
+            onCancel: leave });
+    }
+    function vidWatch(o) {
+        if (!TV.crash || !TV.blackbox || !TV.blackbox.video) return;
+        TV.blackbox.video(TV.crash.vidKey(o.url));
+        setTimeout(function () { if (vod !== o || !open) return; TV.blackbox.video(""); if (TV.player.state() === "PLAYING") TV.crash.vidFine(o.url); }, 120000);
+    }
     function vodPlay(o) {
         // (2.4, #96) another player chosen in Settings (js/external.js): it takes the movie or the episode (not in Watch Together)
         if (TV.external && !(TV.party && TV.party.active()) && TV.external.vod(o, function () { o.external = false; vodPlay(o); })) return;
+        if (!o.anyway && TV.crash && TV.crash.vidClosed(o.url) > 1 && !(TV.party && TV.party.active())) { vodAsk(o); return; }
         if (pip) { onClose = null; finish(); }            // (2.0) a video in the corner: its place is kept, it closes
+        vidWatch(o);
         vod = o; ch = null; tracksDone = false; subsOn = false; scrub = null; vb = null; ext = null; delayMs = 0; os = { state: "idle", list: [] }; nextShown = false;
         segs = null; skipOn = null; skipDone = {}; srvSegs = null; chapters = null;
         var keptDelay = o.ep && o.item ? (TV.load("subDelay", {}) || {})[o.item.id] : 0;
@@ -1793,7 +1828,7 @@
         var popts = { shapeKey: o.item && o.item.id ? "vod:" + o.item.id : "",
             // another address waiting (a replay's): the first one refused is given up at once, not after a minute of tries
             quickFail: !!(o.alts && o.alts.length) || o.rounds > 0,
-            replay: (o.item || {}).kind === "replay" ? {} : null,             // (3.2) js/player.js tryNames: its names tried once, not for each address
+            replay: (o.item || {}).kind === "replay" ? { from: Math.round(o.from || 0), to: Math.round(o.to || 0) } : null,             // (3.2) js/player.js tryNames: its names tried once, not for each address
             lengthNow: o.lengthNow || null,                     // (2.0) a recording still being written: its length so far
             live: false, src: o.item && o.item.src, start: start, rect: TV.player.FULL, uhd: /\b(4K|UHD|2160P?)\b/i.test((o.item && o.item.name) || "") || /\b(4K|UHD)\b/i.test((TV.data.catOf(o.item || {}).name) || ""),
             onReady: function () { setTimeout(applyTrackPrefs, 0); },
@@ -1885,8 +1920,19 @@
                 if (/^UHD_BLOCKED/.test(String(e))) { error(T("4K is off on this screen."), String(e), T("APL TV closed during a 4K picture here, so 4K videos are not played. Choose an HD version, or turn 4K back on in Settings > Playback.")); return; }
                 // (2.3) a browser that doesn't read this file (an .mkv in Firefox or Safari, a format it lacks)
                 if (TV.WEB && (dec || /video error [34]\b/.test(String(e)))) { error(T("This browser can't play this video."), String(e), T("Try it in Chrome or Edge, or in the APL TV app on your TV, phone or computer.")); return; }
+                // (3.6, #122) Android: a player installed that brings its own decoders can show it (js/external.js others)
+                var droid = dec && TV.ANDROID && !TV.IOS && !(TV.party && TV.party.active()), xs = droid && !pip && vod === o && TV.external ? TV.external.others() : [];
+                if (xs.length) {
+                    TV.log("not decoded here (" + String(e).slice(0, 80) + "): offered in " + xs.map(function (p) { return p.name; }).join(", "));
+                    if (TV.motion) TV.motion.stop();
+                    TV.alert({ title: T("This screen cannot decode this video."), message: T("Another player, with its own decoder, may show it."),
+                        buttons: xs.map(function (p) { return { label: T("Open in {name}", { name: p.name }), run: function () { if (vod === o) TV.external.vod(o, function () {}, p); } }; })
+                            .concat([{ label: T("Close"), run: function () { if (vod === o) finish(); } }]),
+                        onCancel: function () { if (vod === o) finish(); } });
+                    return;
+                }
                 error(dec ? T("This screen cannot decode this video.") : T("This video cannot be played."), String(e),
-                      dec ? T("Try another version of it, if there is one.") : T("Try again later, or try another version if there is one."));
+                      droid ? T("Install VLC, and APL TV can open this video in it. Or try another version of it, if there is one.") : dec ? T("Try another version of it, if there is one.") : T("Try again later, or try another version if there is one."));
             }
         };
         /* (2.4) another version or a backup server: the same options, without what the player noted about the address
@@ -2566,6 +2612,7 @@
         } catch (e) {}
         if (mode === "vod") { save(false); tell("stop"); trakt("stop"); if (!keepPlayer) TV.player.stop(); D.resumeChanged(); }
         if (TV.thumbs) TV.thumbs.close();
+        if (TV.blackbox && TV.blackbox.video) TV.blackbox.video("");       // (3.6) vidWatch
         stopExt(); clearTimeout(subTimer); putSub("");     // no subtitle line left on screen after the video
         closeOsd();
         if (TV.pushShelf) TV.pushShelf();
@@ -2661,6 +2708,7 @@
     function tsArmed(code) { return !!tsh && tsWarn.code === code && Date.now() - tsWarn.at <= 3000; }
     function tsAsk(code) {
         if (!tsBehind() || tsh.hold) return false;                 // (tsHold: nothing is kept)
+        if (tsh.auto && !tsh.paused && !tsFar()) return false;     // a few seconds back: nothing worth a warning
         if (tsArmed(code)) { tsWarn.at = 0; return false; }
         tsWarn = { code: code, at: Date.now() };
         drawLive(); show();

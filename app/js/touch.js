@@ -190,7 +190,7 @@
        page's picture, title, logo and text press nothing (only their buttons play it). None: nothing to press (a row's
        title, a gap, the background: pressing what had the focus elsewhere opened the wrong thing, or played the film). */
     var ITEMS = ".card, .pode, .schip, .lcard, .ep, .pcard, .opc, .opf, .btn, .srow, .menu__item, .alert__btn, .gcell, .crow, .lrow, .osd__popitem, .dk__k, " +
-                ".sfav__tile, .sfav__key, .setup__row, .tab, .chip, .pv__btn, .pv__tab, .osd__skip, .osd__nextcard, .mvt, " +
+                ".sfav__tile, .sfav__key, .setup__row, .tab, .chip, .pv__btn, .pv__tab, .osd__skip, .osd__nextcard, .mvt, .mvh, " +
                 ".kb__key, .search__field, .who__p, .who__manage, .rate__b, .pin__k";
     var LEARNED = {}, itemSel = null;
     function items() { if (!itemSel) { var k = Object.keys(LEARNED); itemSel = ITEMS + (k.length ? ", ." + k.join(", .") : ""); } return itemSel; }
@@ -365,7 +365,9 @@
         if (!Y) return;
         // (2.1.3) a match's page keeps its Back button: its one-line board at the top has the room for it (js/sports.js)
         if (t.classList.contains("match__in")) { backAway(false); return; }
-        barFollow({ axis: "y" }, Math.max(0, v), Math.max(0, prev));
+        // (3.7.1) the bounce at either end is no scrolling back
+        var end = Math.max(0, t.scrollHeight - t.clientHeight);
+        barFollow({ axis: "y" }, TV.clamp(v, 0, end), TV.clamp(prev, 0, end));
         // (a page's focus stays where it was: a tap takes it straight to what it touches, js/ui.js pointStrips)
     }, true);
     function snapshot() {
@@ -375,7 +377,7 @@
     var drag = null, glide = null;
     /* The tab bar while a page scrolls (css/tv2.css .touch-bar): near the top, or scrolling back up, it shows; scrolling
        down, it steps aside. Only on the tabs' own screens; a key of the remote gives the bar back to the focus. */
-    var barShown = false;
+    var barShown = false, ran = 0;
     function bar(on) {
         if (on === barShown) return; barShown = on; document.body.classList.toggle("touch-bar", on);
         // (2.1) a phone: the tabs' capsule shrinks to its circle scrolling down, opens again scrolling up (js/app.js)
@@ -386,7 +388,11 @@
         if (d.axis !== "y") return;
         // (08/12) a title's page on a phone: the Back button steps aside the same way (css/tv2.css .tback.is-away)
         if (!onTabsScreen()) { if (TV.PHONE) backAway(v < 140 || v < prev - 3 ? false : v > prev + 3 ? true : null); return; }
-        if (v < 140) bar(true); else if (v < prev - 3) bar(true); else if (v > prev + 3) bar(false);
+        /* (3.7.1) a real move one way, not each hesitation of the finger (3 px): the bar closed and opened by turns */
+        if (v < 140) { ran = 0; bar(true); return; }
+        if ((v - prev) * ran < 0) ran = 0;
+        ran += v - prev;
+        if (ran < -60) bar(true); else if (ran > 60) bar(false);
     }
     function begin(sc, axis, at) {
         ++walk;                                         // a focus still on its way after the last scroll: stopped
@@ -530,7 +536,7 @@
             if (ri && ri.closest && ri.closest(MENU_ITEMS) && !ri.closest(".menu, .alert")) { down = null; okHeld(ri); return; }
             // a category's chip (Live TV, Movies, Series): its menu when it has one (Pin to the Front, hide it), else
             // Back as before (a right click on one went Back: pinning was only for a held left button)
-            if (ri && ri.closest && ri.closest(".chip") && !ri.closest(".menu, .alert")) {
+            if (ri && ri.closest && ri.closest(".chip, .catcol .lrow") && !ri.closest(".menu, .alert")) {
                 down = null;
                 bringFocus(ri, function () { var s = TV.topNav && TV.topNav(); if (s && s.canHold && s.canHold()) okHeld(ri); else tap(K.BACK); });
                 return;
@@ -615,6 +621,9 @@
             if (d.mouse) return;
             if (d.axis === "x") {
                 if (Math.abs(dx) < 50) return;
+                // (3.6) a list that changes to the side itself (js/multiview.js): it was closed, as by a phone's back gesture
+                var on = TV.topNav && TV.topNav();
+                if (on && on.swipe && on.swipe(TV.along(dx) < 0 ? 1 : -1)) return;
                 // (iPhone 08/12) Home's featured title: the one before or after, as a phone app's banner
                 var heroEl = onTabsScreen() && d.target && d.target.closest && d.target.closest(".hero"), hb = heroEl && heroEl.querySelectorAll(".hero__btns .btn");
                 if (hb && hb.length > 1) { bringFocus(TV.along(dx) < 0 ? hb[hb.length - 1] : hb[0], function () { tap(dx < 0 ? K.RIGHT : K.LEFT); }); return; }
@@ -852,7 +861,7 @@
         // (2.1) a phone's page top makes room for it at its left (css/tv2.css .has-tback .phead)
         document.documentElement.classList.toggle("has-tback", !!(on && TV.PORTRAIT && onTabsScreen()));
         // the channel list open over the picture: the button beside it, not over its title
-        if (on) tb.classList.toggle("is-aside", !!document.querySelector(".osd.is-on.has-list"));
+        if (on) tb.classList.toggle("is-aside", !!document.querySelector(".osd.is-on.has-list, .mvui.is-on .osd__list.is-start") && !TV.PORTRAIT);
         if (!tbOver && Date.now() >= tbUntil && tbTick) { clearInterval(tbTick); tbTick = null; }
     }
     /* The button pressed. A channel full screen with nothing open over it: out at once (the remote's Back first hides
