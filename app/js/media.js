@@ -336,7 +336,7 @@
     }
     /* Every Jellyfin and Emby source (Home), or only one (its tab) */
     function fresh(srcId) {
-        return Promise.all(TV.data.sources().filter(function (s) { return (s.type === "jellyfin" || s.type === "plex") && !s.off && (!srcId || s.id === srcId); }).map(function (s) { return s.type === "plex" ? plexFresh(s) : jfFresh(s); }));
+        return Promise.all(TV.data.sources().filter(function (s) { return (s.type === "jellyfin" || s.type === "plex") && !s.off && TV.data.forProfile(s) && (!srcId || s.id === srcId); }).map(function (s) { return s.type === "plex" ? plexFresh(s) : jfFresh(s); }));
     }
     function jfSeries(src, item) {
         var asOf = Date.now();
@@ -359,9 +359,50 @@
             return { seasons: seasons, info: { plot: item.plot || "", tmdb: item.tmdb || "" } };
         });
     }
+    /* (#205) An item that is a .strm (a small file with an address in it): Emby refuses its static stream ("HTTP 400"), and
+       Jellyfin's gives a web player "Format error" (3.1), so the address inside is played, as their own apps do. The server is
+       asked what the item is made of before it plays (once per item, 4 s at most); no answer, or a file of the server: its
+       stream, as before. An address of the server itself (127.0.0.1) is asked on the server's own name. Jellyfin: an address
+       only the server can reach (a container's own name) fails here, and its static stream has a try then (strmFailed) */
+    var strm = {};
+    /* (3.4, report 438) Samsung: the server's stream has no name, so an .mkv there was never read before it plays (no track
+       names, js/mkv.js) nor given again by the helper when Samsung's player receives it and doesn't start (js/player.js
+       viaHelper). The server says what the file is in the same answer: its link is then "stream.mkv", the same bytes */
+    var mkvs = {};
+    function isMkv(ms) { return /(^|,)(mkv|matroska)(,|$)/i.test(String((ms && ms.Container) || "")) && !/\.strm$/i.test(String(ms.Path || "")); }
+    function strmUrl(src, ms) {
+        var p = String((ms && ms.Path) || "").trim(), host = (/^https?:\/\/(\[[^\]]+\]|[^\/:?#]+)/i.exec(src.base) || [])[1];
+        if (!/^https?:\/\//i.test(p)) return "";
+        return host ? p.replace(/^(https?:\/\/)(localhost|127\.\d+\.\d+\.\d+|0\.0\.0\.0|\[::1\])(?=[:\/?#]|$)/i, function (all, a) { return a + host; }) : p;
+    }
+    function strmOf(src, id) {
+        var k = src.id + "|" + id;
+        if (strm[k] !== undefined) return Promise.resolve(strm[k]);
+        return new Promise(function (resolve) {
+            var t = setTimeout(function () { resolve(""); }, 4000);
+            function end(u, sure) { clearTimeout(t); if (sure) strm[k] = u; if (u) TV.log((src.kind === "emby" ? "emby" : "jellyfin") + ": a .strm item, the address inside it is played"); resolve(u); }
+            jfGet(src, "/Users/" + src.userId + "/Items?" + qs({ Ids: id, Fields: "MediaSources" }), 4000).then(function (j) {
+                var x = (j && j.Items && j.Items[0]) || {}, ms = (x.MediaSources || [])[0], u = strmUrl(src, ms);
+                if (!u && isMkv(ms)) mkvs[k] = 1;
+                if (u || !ms || !/\.strm$/i.test(String(ms.Path || ""))) return end(u, !!x.Id);
+                // the .strm file itself named, not what is in it: asked as for a playback
+                return jfGet(src, "/Items/" + encodeURIComponent(id) + "/PlaybackInfo?" + qs({ UserId: src.userId }), 4000).then(function (p) { end(strmUrl(src, (p && p.MediaSources || [])[0]), true); });
+            }).catch(function () { end("", false); });
+        });
+    }
+    /* (3.1, #205) js/player.js: the address inside a .strm did not play (url: "media:..."). true: the server's own stream is
+       the next one given for it, once. Not on Emby, which has none for these */
+    function strmFailed(url) {
+        var m = String(url || "").match(/^media:([^:]+):jf:(.+)$/), src = m && src0(m[1]), k = src && src.id + "|" + decodeURIComponent(m[2]);
+        if (!src || src.kind === "emby" || !strm[k]) return false;
+        strm[k] = "";
+        TV.log("jellyfin: the address inside the .strm item did not play, the server's stream");
+        return true;
+    }
     function jfStream(src, id) {
-        function link() { return src.base + "/Videos/" + encodeURIComponent(id) + "/stream?" + qs({ static: "true", MediaSourceId: id, api_key: src.token, ApiKey: src.kind === "jellyfin" ? src.token : "", DeviceId: deviceId() }); }
-        return src.token ? Promise.resolve(link()) : jfRelogin(src).then(link);
+        return (src.token ? Promise.resolve() : jfRelogin(src)).then(function () { return strmOf(src, id); }).then(function (u) {
+            return u || src.base + "/Videos/" + encodeURIComponent(id) + "/stream" + (TV.TIZEN && mkvs[src.id + "|" + id] ? ".mkv" : "") + "?" + qs({ static: "true", MediaSourceId: id, api_key: src.token, ApiKey: src.kind === "jellyfin" ? src.token : "", DeviceId: deviceId() });
+        });
     }
     /* Where you are, told to the server: started, every 10 s, stopped. Other clients then show the same
        resume point, and the server decides with its own resume settings when a video counts as watched.
@@ -469,7 +510,7 @@
     }
     function plexLoad(src, progress, out) {
         progress(T("Connecting to {name}…", { name: src.name }));
-        var seen = [];
+        var seen = [], colls = [];
         return plexBase(src).then(function () { return plexGet(src, "/library/sections"); }).then(function (j) {
             var dirs = ((j && j.MediaContainer && j.MediaContainer.Directory) || []).filter(function (d) { return d.type === "movie" || d.type === "show"; });
             return dirs.reduce(function (p, d) {
@@ -502,14 +543,37 @@
                             if (items.length && start < total && part.items.length < MAX_ITEMS) return page();
                         });
                     }
-                    return page();
+                    return page().then(function () { return plexCollections(src, d.key, colls); });
                 });
             }, Promise.resolve());
         }).then(function () {
+            // (Reddit, kyle1up) the server's collections, shown with yours on Home (js/home.js serverCollections)
+            TV.save("plexColl:" + src.id, colls);
             out.account = { server: src.name, kind: "plex" };
             if (seen.length && TV.data.syncResumes) TV.data.syncResumes(seen);
             return out;
         });
+    }
+    /* (Reddit, kyle1up) A library's collections (Plex's own and the ones you made there): their name and their titles,
+       by the ids plexLoad gives them. A collection that does not answer is left out, the library still loads */
+    var MAX_COLLS = 60;
+    function plexCollections(src, key, colls) {
+        return plexGet(src, "/library/sections/" + encodeURIComponent(key) + "/collections", 30000).then(function (r) {
+            var list = ((r && r.MediaContainer && r.MediaContainer.Metadata) || []).filter(function (c) { return c && c.ratingKey; });
+            return list.slice(0, Math.max(0, MAX_COLLS - colls.length)).reduce(function (p, c) {
+                return p.then(function () {
+                    return plexGet(src, "/library/collections/" + encodeURIComponent(c.ratingKey) + "/children", 30000).then(function (k) {
+                        var picks = [];
+                        ((k && k.MediaContainer && k.MediaContainer.Metadata) || []).forEach(function (x) {
+                            if (!x || !x.ratingKey) return;
+                            if (x.type === "show") picks.push({ id: src.id + "|s" + x.ratingKey, kind: "series" });
+                            else if (x.type === "movie") picks.push({ id: src.id + "|m" + x.ratingKey, kind: "movies" });
+                        });
+                        if (picks.length) colls.push({ rk: String(c.ratingKey), name: c.title || "", picks: picks.slice(0, 500) });
+                    }).catch(function () {});
+                });
+            }, Promise.resolve());
+        }).catch(function () {});
     }
     function plexSeries(src, item) {
         var asOf = Date.now();
@@ -661,6 +725,116 @@
         return (m[2] === "plex" ? plexMarkers(src, v) : jfMarkers(src, decodeURIComponent(m[3]))).catch(function (e) { TV.log("markers: " + e.message); return null; });
     }
 
+    /* ---------- (2.6) the text subtitles of what plays, whole, from your server (js/findline.js) ----------
+       Jellyfin and Emby give any text track of the file as SRT; Plex only the ones in files of their own beside the
+       video. -> { subs: [{ id, lang, name, forced, url }], pics: how many are pictures } or null */
+    function textSubs(v) {
+        var dl = TV.downloads && TV.downloads.localSubs ? TV.downloads.localSubs(v) : null;       // (2.5) the ones downloaded beside the file
+        if (dl) return dl;
+        if (/^media:[^:]+:fd:/.test(String(v && v.url || ""))) return TV.folders.textSubs(v);          // (3.1) js/folders.js: beside the file
+        var m = String((v && v.url) || "").match(/^media:([^:]+):(jf|plex):(.+)$/), src = m && src0(m[1]), out = { subs: [], pics: 0 };
+        if (!src || !src.token || !src.base) return Promise.resolve(null);
+        var TEXT = /^(subrip|srt|ass|ssa|webvtt|vtt|mov_text|text|tx3g|smi)$/i;
+        if (m[2] === "jf") {
+            var id = decodeURIComponent(m[3]), key = "api_key=" + encodeURIComponent(src.token);
+            return getJSON(src.base + "/Users/" + src.userId + "/Items?" + qs({ Ids: id, Fields: "MediaStreams,MediaSources" }) + "&" + key, jfAuth(src, src.token), 8000).then(function (j) {
+                var x = (j && j.Items && j.Items[0]) || {}, ms = (x.MediaSources || [])[0] || {};
+                (ms.MediaStreams || x.MediaStreams || []).forEach(function (s) {
+                    if (s.Type !== "Subtitle") return;
+                    if (!s.IsTextSubtitleStream && !TEXT.test(s.Codec || "")) { out.pics++; return; }
+                    out.subs.push({ id: s.Index, lang: s.Language || "", name: s.Title || s.DisplayTitle || "", forced: !!s.IsForced,
+                                    url: src.base + "/Videos/" + encodeURIComponent(id) + "/" + encodeURIComponent(ms.Id || id) + "/Subtitles/" + s.Index + "/Stream.srt?" + key });
+                });
+                return out;
+            });
+        }
+        var rk = v.ep ? v.ep.id : v.item && v.item.sid;
+        if (!rk) return Promise.resolve(null);
+        return getJSON(src.base + "/library/metadata/" + encodeURIComponent(rk) + "?" + plexQ(src.token), JSONH, 8000).then(function (j) {
+            var x = j && j.MediaContainer && (j.MediaContainer.Metadata || [])[0], md = x && (x.Media || [])[0], pt = md && (md.Part || [])[0];
+            ((pt && pt.Stream) || []).forEach(function (s) {
+                if (+s.streamType !== 3) return;
+                if (!TEXT.test(s.codec || "")) { out.pics++; return; }
+                if (s.key) out.subs.push({ id: s.id, lang: s.languageCode || "", name: s.title || s.displayTitle || "", forced: !!s.forced, url: src.base + s.key + "?" + plexQ(src.token) });
+            });
+            return out;
+        });
+    }
+
+    /* ---------- (2.5) pictures while you move in a title (js/scrubthumbs.js) ----------
+       Your own server makes small pictures of the film for its players' bar; APL TV asks for the one of the moment you move to.
+       Jellyfin 10.9 and later: Trickplay, sheets of tiles (/Videos/{id}/Trickplay/{width}/{n}.jpg, the item says how many tiles
+       and how often). Emby: the .bif file (/Videos/{id}/index.bif?Width=320), read by pieces (Range) so that only the pictures
+       asked for come. Plex: its preview thumbnails (/library/parts/{part}/indexes/sd/{ms}), one picture each.
+       scrub(v) -> a promise of { step, span, desc(sec) } or null (none there, or the server did not answer: 6 s at most).
+       desc gives { key, url or fetch(cb), whole, x, y, w, h }: the picture, and for a sheet the tile in it (js/scrubthumbs.js).
+       Nothing is kept: the pictures live in the page's memory until the title closes. */
+    function jfTrick(src, id) {
+        if (!src.base || !src.userId || !src.token) return Promise.resolve(null);
+        return getJSON(src.base + "/Users/" + encodeURIComponent(src.userId) + "/Items/" + encodeURIComponent(id) + "?api_key=" + encodeURIComponent(src.token), jfAuth(src, src.token), 6000).then(function (x) {
+            var t = x && x.Trickplay, ms = t && (t[id] || t[Object.keys(t)[0]]);
+            if (!ms) return null;
+            var ws = Object.keys(ms).map(Number).filter(function (n) { return n > 0; }).sort(function (a, b) { return a - b; }), w = 0, i;
+            // the smallest one that is not smaller than what is drawn (the bar's picture is about 300 wide), else the biggest
+            for (i = 0; i < ws.length; i++) if (ws[i] >= (TV.SMALL ? 160 : 288)) { w = ws[i]; break; }
+            w = w || ws[ws.length - 1];
+            var f = ms[w];
+            if (!f || !(f.TileWidth > 0) || !(f.TileHeight > 0) || !(f.Width > 0) || !(f.Height > 0) || !(f.Interval > 0) || !(f.ThumbnailCount > 0)) return null;
+            var per = f.TileWidth * f.TileHeight, step = f.Interval / 1000;
+            return { kind: "jellyfin", step: step, span: per * step, desc: function (sec) {
+                var n = Math.max(0, Math.min(f.ThumbnailCount - 1, Math.floor(sec / step))), sheet = Math.floor(n / per), k = n % per;
+                return { key: "jf" + sheet, url: src.base + "/Videos/" + encodeURIComponent(id) + "/Trickplay/" + w + "/" + sheet + ".jpg?" + qs({ MediaSourceId: id, api_key: src.token }),
+                         x: (k % f.TileWidth) * f.Width, y: Math.floor(k / f.TileWidth) * f.Height, w: f.Width, h: f.Height };
+            } };
+        });
+    }
+    function u32(b, o) { return (b[o] | (b[o + 1] << 8) | (b[o + 2] << 16)) + b[o + 3] * 16777216; }
+    function embyTrick(src, id) {
+        if (!src.base || !src.token) return Promise.resolve(null);
+        var url = src.base + "/Videos/" + encodeURIComponent(id) + "/index.bif?" + qs({ Width: 320, api_key: src.token }), h = jfAuth(src, src.token), whole = null;
+        function get(range) {
+            var hh = { "Authorization": h.Authorization, "X-Emby-Authorization": h["X-Emby-Authorization"], "X-Emby-Token": src.token };
+            if (range) hh.Range = "bytes=" + range;
+            return TV.http(url, { type: "arraybuffer", headers: hh, timeout: 8000 });
+        }
+        // the first 64 KB hold the header and the table (8 bytes a picture): up to 8,000 pictures
+        return get("0-65535").then(function (r) {
+            if ((r.status !== 200 && r.status !== 206) || !r.body) return null;
+            var b = new Uint8Array(r.body);
+            if (r.status === 200) whole = b;                       // the server gave everything: the pictures are cut from it
+            if (b.length < 72 || b[0] !== 0x89 || b[1] !== 0x42 || b[2] !== 0x49 || b[3] !== 0x46) return null;
+            var n = u32(b, 12), mult = u32(b, 16) || 1000;
+            if (n < 2 || b.length < 64 + 8 * (n + 1)) return null;
+            var offs = [], i;
+            for (i = 0; i <= n; i++) offs.push(u32(b, 68 + i * 8));
+            return { kind: "emby", step: mult / 1000, span: mult / 1000 * 4, desc: function (sec) {
+                var k = Math.max(0, Math.min(n - 1, Math.floor(sec * 1000 / mult))), a = offs[k], z = offs[k + 1];
+                return { key: "em" + k, whole: true, fetch: function (cb) {
+                    if (!(z > a)) { cb(null); return; }
+                    function done(bytes) { var u = null; try { u = bytes && bytes.length > 100 ? URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" })) : null; } catch (e) {} cb(u); }
+                    if (whole) { done(whole.subarray(a, z)); return; }
+                    get(a + "-" + (z - 1)).then(function (q) { done(q.status === 206 && q.body ? new Uint8Array(q.body) : null); }, function () { cb(null); });
+                } };
+            } };
+        });
+    }
+    function plexTrick(src, v) {
+        var m = String(v.url).match(/^media:[^:]+:plex:(.+)$/), part = m && decodeURIComponent(m[1]), id = part && part.match(/\/library\/parts\/(\d+)\//);
+        if (!id) return Promise.resolve(null);
+        return (src.base ? Promise.resolve() : plexBase(src)).then(function () {
+            return { kind: "plex", step: 5, span: 20, desc: function (sec) {
+                var off = Math.max(0, Math.round(sec / 5) * 5);
+                return { key: "px" + off, whole: true, url: src.base + "/library/parts/" + id[1] + "/indexes/sd/" + off * 1000 + "?" + plexQ(src.token) };
+            } };
+        });
+    }
+    function scrub(v) {
+        var m = String((v && v.url) || "").match(/^media:([^:]+):(jf|plex):(.+)$/), src = m && src0(m[1]);
+        if (!src || !src.token) return Promise.resolve(null);
+        var p = m[2] === "plex" ? plexTrick(src, v) : src.kind === "emby" ? embyTrick(src, decodeURIComponent(m[3])) : jfTrick(src, decodeURIComponent(m[3]));
+        return p.catch(function (e) { TV.log("scrub pictures: " + e.message); return null; });
+    }
+
     /* ---------- for js/data.js and js/player.js ---------- */
     function load(src, progress, base) {
         base.type = src.type;
@@ -668,6 +842,13 @@
     }
     function seriesInfo(src, item) { return src.type === "plex" ? plexSeries(src, item) : jfSeries(src, item); }
     function resolve(url) {
+        // (2.5) js/downloads.js: a title downloaded on this phone or computer plays from its file, with or without a network
+        var lf = TV.downloads && TV.downloads.local ? TV.downloads.local(url) : null;
+        return lf ? lf.then(function (f) { return f || remote(url); }) : remote(url);
+    }
+    function remote(url) {
+        if (/^media:[^:]+:db:/.test(url)) return TV.debrid.resolve(url);          // (3.0) js/debrid.js: a file of My Cloud
+        if (/^media:[^:]+:fd:/.test(url)) return TV.folders.resolve(url);         // (3.1) js/folders.js: a file of this device
         var m = String(url).match(/^media:([^:]+):(jf|plex):(.+)$/);
         if (!m) return Promise.reject(new Error("bad media address"));
         var src = src0(m[1]);
@@ -683,6 +864,24 @@
         return (src && src.type === "jellyfin" ? jfMovie(src, item) : src && src.type === "plex" ? plexMovie(src, item) : Promise.resolve(false)).then(function () { return d; });
     }
 
-    TV.media = { quickConnect: quickConnect, load: load, seriesInfo: seriesInfo, resolve: resolve, info: info, normServer: normServer, report: report, fresh: fresh, played: played, markers: markers,
-                 plex: { pin: plexPin, check: plexCheck, servers: plexServers } };
+    /* (2.6) js/thememusic.js: the address of the music this server keeps for a series ("" when it has none) */
+    function themeOf(item) {
+        var src = item && src0(item.src);
+        if (!src || !src.token || !item.seriesId) return Promise.resolve("");
+        var id = encodeURIComponent(item.seriesId);
+        if (src.type === "plex") return (src.base ? Promise.resolve() : plexBase(src)).then(function () {
+            return getJSON(src.base + "/library/metadata/" + id + "?" + plexQ(src.token), JSONH, 6000);
+        }).then(function (j) {
+            var x = j && j.MediaContainer && (j.MediaContainer.Metadata || [])[0];
+            return x && /^\/library\//.test(x.theme || "") ? src.base + x.theme + "?" + qs({ "X-Plex-Token": src.token }) : "";
+        });
+        return jfGet(src, "/Items/" + id + "/ThemeSongs?" + qs({ UserId: src.userId, InheritFromParent: "true" }), 6000).then(function (j) {
+            var x = j && (j.Items || [])[0];
+            return x && x.Id ? src.base + "/Audio/" + encodeURIComponent(x.Id) + "/stream?" + qs({ "static": "true", api_key: src.token }) : "";
+        });
+    }
+    TV.media = { strmFailed: strmFailed, themeOf: themeOf, quickConnect: quickConnect, load: load, seriesInfo: seriesInfo, resolve: resolve, info: info, normServer: normServer, report: report, fresh: fresh, played: played, markers: markers, textSubs: textSubs, scrub: scrub,
+                 plex: { pin: plexPin, check: plexCheck, servers: plexServers },
+                 // (2.5) what js/downloads.js needs of the above (phones and computers only; a TV never calls it)
+                 x: { src0: src0, getJSON: getJSON, jfGet: jfGet, jfAuth: jfAuth, jfRelogin: jfRelogin, plexGet: plexGet, plexQ: plexQ, plexBase: plexBase, qs: qs, deviceId: deviceId } };
 })(window);

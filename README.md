@@ -10,7 +10,7 @@ Live TV with a real guide, movies and series with their artwork, a whole tab for
 
 **TV:** Samsung · LG · Android TV · Google TV · Fire TV<br>
 **Phone and tablet:** iPhone · iPad · Android<br>
-**Computer:** Windows · Mac · Linux · Steam Deck
+**Computer:** Windows · Mac · Linux · Steam Deck · Web
 
 Free. Created by **Knikt** (Gero Corp.), the maker of [APL Launcher](https://github.com/Knikt/APL-Launcher). [aplsuite.com](https://aplsuite.com) · [contact@aplsuite.com](mailto:contact@aplsuite.com)
 
@@ -41,27 +41,36 @@ Every file is on the [Releases](../../releases/latest) page, with its SHA256, an
 | **Windows 10 and 11** | The installer | [`APL-TV-Setup.exe`](https://github.com/Knikt/APL-TV/releases/latest/download/APL-TV-Setup.exe), or [`apl-tv-windows-x64.zip`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-windows-x64.zip) |
 | **Mac** (Apple chips and Intel) | The `.dmg` | [`apl-tv-macos-universal.dmg`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-macos-universal.dmg) |
 | **Linux and Steam Deck** | The Flatpak (Discover on the Steam Deck), or the AppImage | [`apl-tv-linux-x86_64.flatpak`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-linux-x86_64.flatpak), [`apl-tv-linux-x86_64.AppImage`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-linux-x86_64.AppImage) |
+| **A web browser** | APL TV Web, nothing to install (no recordings, pause of live TV or torrents there) | [web.aplsuite.com](http://web.aplsuite.com) |
 
 Then add your playlist: on a TV, APL TV shows a QR code and you type your link on your phone; on a phone or a computer, you type or paste it right there.
 
 ## What's new
 
-- **On every screen.** APL TV now runs on iPhone, iPad, Android phones and tablets, Windows, Mac, Linux and the Steam Deck, with the same features as on the TV. On a phone it is made for the finger: Home as in the Apple TV app, a glass tab bar whose bubble follows your finger, native scrolling and a swipe from the edge to go back, upright or sideways, and a pinch that fills the screen with the video, as on YouTube. On a computer: the mouse, the keyboard and gamepads.
-- **An APL TV account, only if you want one.** Your profiles, Continue Watching, My List, history and settings on every screen, encrypted on your screen before they leave it. Your playlists and accounts stay on each screen, unless you turn on Sync Playlists and Accounts: then they are on your other screens too, encrypted the same way. A TV signs in with a QR code.
-- **Profiles and Who's Watching**, as on Netflix, each with its own list, history, recommendations, interface language, audio and subtitle languages and Sports tab; your picture at the top opens Who's Watching. **Kids profiles** see the titles rated for their age in your country, and only the channels and catalogs you allow.
-- **Multiview, picture in picture and a backup channel.** Up to four channels at once, with saved layouts and the sound that follows the tile you choose; a match from Sports opens right in multiview. The video goes on in a corner while you browse. When a channel cuts out, the same channel from another playlist takes over. **Backup servers**: when your provider's server doesn't answer, the other addresses it gave you take over.
-- **Recordings.** A channel now, a programme of the guide at its time, every airing of a programme, or a match from Sports, to a USB drive (TV) or your Videos folder (computer).
-- **Watch Together.** Start a party from the player: friends type its 6-letter code and watch the same title at the same second, each from their own playlist. Pause, moves and the next episode go for everyone.
-- **Find something to watch.** Top 10 Today, Top Picks for You, Because You Watched, the Top 100, Surprise Me, three thumbs to rate, badges for new episodes and 4K, a calendar of your series' next episodes, and IMAX, Dolby Vision and Atmos versions told apart. Search suggests before you type and finds past programmes you can replay.
-- **Your Home, your way.** Collections of your own with a cover, rows you choose and order, a background theme, an accent color, the glass from see-through to solid, landscape cards.
-- **H.265 (HEVC) and AV1.** APL TV knows which formats your screen decodes, and Settings › Playback › Video Format puts the one you prefer first. The versions of a series' episodes can be chosen, as for a movie.
-- **Samsung TVs of 2018 to 2020** (Tizen 4.0 to 5.5) have their own package, [`apl-tv-tizen4.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-tizen4.wgt).
-- **Text Size**, from normal to extra large, and on a TV the synopsis of the poster you are on, right above the row.
-- **The player.** Skip Intro (and recaps and credits, from IntroDB), two subtitles at once, subtitles remembered for each title, playback speed, What Did They Say?, a pause screen, and another copy of a movie tried by itself when one doesn't play.
-- **More sources.** Stremio addons without any account, Real-Debrid, AllDebrid and TorBox, and APL TV's own torrent engine, with the file's subtitles. Stream Filters leave out cinema copies, sizes or words you choose. Jellyfin signs in with Quick Connect, no password needed. Plex, Jellyfin and your Stremio account's library hear where you stopped, so their own apps show the same.
-- **Move to Another Screen.** Everything of a screen, playlists included, taken by a new one with a 10-letter code.
-- **Reminders**, alerts on your phone through ntfy, Settings locked by a code, a private session, Reduce Motion, and a Beta channel for the new versions a few days early.
-- **In German and Brazilian Portuguese**, German thanks to @heeeedi.
+- **Your debrid service as a library**: sign in to Real-Debrid, AllDebrid, Premiumize or TorBox with a code, find what your account holds in **My Cloud**, and use several services that take over from each other.
+- **Opening Cards**: a poster you stay on opens into a wide picture, or a much larger one if you like, and plays its trailer. Movies and series from portals, addons and media servers start sooner.
+- **Podcasts**: video and audio shows, search, speed and your place in each episode, without any playlist.
+- **What People Say**: one press at the end of an episode says how it felt, and you read what others wrote. **Your Year**: what you watched, told in a minute, with a card to share.
+- **Two themes in 3D**, Grand Cinema and Space Station, and **Match View**: the live match with its timeline, lineups and stats beside it (all three with Supporter).
+- **Movies to come** in Movies > Calendar, with **Tell Me When It's Here**. **Hidden Words**, and **Subtitles When Going Back**.
+- **Dolby Digital on computers**: Windows, Mac and Linux play its sound without another player.
+- **The Video Store**: a 90s video store in 3D with your own movies and series on the shelves. Walk the aisles, take a box, turn it over, bring it to the counter (computers, phones and the browser; a lighter store on TVs).
+- **A new Sports calendar**: the month and the day side by side, your teams' opponents, results, channels, and one team's whole season in a press.
+- **The exact channel of a match**, on its card, without a TV guide of your own. **Standings, top scorers and top assists** are a press away in Sports, and **Countries First** puts the channels of the countries you choose first on every match.
+- **Downloads**: movies and episodes of your own Jellyfin, Emby or Plex server, kept on your phone, tablet or computer to watch without a network.
+- **Your history, brought with you**: tick what you already watched on Letterboxd, Netflix or IMDb, and **send a link to the TV** from your phone.
+- **Your Channels**: your movies and series as TV channels, with something already playing. Make your own from titles you choose, an actor, a saga, a genre, one series or the documentary topics you like, or take a ready-made one.
+- **Your own files**: movies and series in a folder or on a USB drive, with their posters, episodes and subtitles, in a tab of their own (Windows, Mac, Linux and Android).
+- **Showtime and the Cinema Passport**: a dark cinema, the lights down, one or two trailers and a countdown before your movie, with a ticket; stamps, a world map and a card each month for all you watched.
+- **Together**: choose a movie by swiping on your phones, talk while you watch, a list for the evening.
+- **Ask APL TV** in your own words, **find a scene** from a line you remember, **learn a language** with your series.
+- **Real Liquid Glass on iPhone** (iOS 26): the bar, Search and Back are Apple's own glass.
+- **For match days**: Stadium Mode (goal alerts that wait for your picture, lights in your team's colors), the radio's commentary over the picture, and Couch Cup, a predictions league between friends.
+- **Leave the app, keep the video**: on Android phones and tablets, your channel, movie or episode goes on in Android's small window, with its subtitles.
+- **Several playlists, easier to tell apart**: each one's name comes before its categories in Live TV, Movies, Series and the Guide.
+- **Better playback**: quality marks beside the title, preview pictures when you move in a movie, skips of 10 to 30 seconds, a volume for each channel, Night Mode, Sharper Picture.
+- **Simplified Chinese**; **Arabic**, from right to left everywhere; profile pictures; categories of its own for each profile; about 60 more streaming services found in your playlists.
+- **On every screen**: TVs, iPhone, iPad, Android phones and tablets, Windows (it now updates itself), Mac, Linux, the Steam Deck and [APL TV Web](http://web.aplsuite.com), with an optional APL TV account that keeps your profiles, Continue Watching and My List in step, encrypted on your screen first.
 
 The details of each new version are in [Releases](../../releases).
 
@@ -71,45 +80,58 @@ The same app on every screen: same look, same features, same updates.
 
 ### Watch
 
-- **Live TV.** The channel you are on plays behind the interface, with its programme, time left and what comes next, and a picture of what is on now on each card. Categories (Favorites, Recent, your own groups, then your provider's, your language first, and all of them by country), number keys, previous channel, and the 4K / FHD / HD versions of a channel on one card. Hold OK on a channel to add it to a group, choose its guide, rename it, hide it, record it or open it in multiview.
+- **Live TV.** The channel you are on plays behind the interface, with its program, time left and what comes next, and a picture of what is on now on each card. Categories (Favorites, Recent, your own groups, then your provider's, your language first, and all of them by country), number keys, PRE-CH for the previous channel, CH LIST for the categories, a Remote Buttons page for the color keys, and the 4K / FHD / HD versions of a channel on one card. Hold OK on a channel to add it to a group, choose its guide, rename it, hide it, record it or open it in multiview.
 - **Pause live TV and go back** (timeshift), up to an hour, then ◀ ▶ 10 s and **Back to Live**. One connection only, so it works with one-screen subscriptions.
-- **TV guide** as a grid, from your provider's XMLTV guide (or Xtream's), with public guides for channels without one and **your own guides**; Search the Guide, reminders, and the episode numbers of series.
-- **The provider's replay (catch-up).** Past programmes carry a replay mark in the guide: OK plays one from its start; a channel's menu has Start Over.
-- **The player.** Subtitles and Audio menus, OpenSubtitles with a delay and Sync to a Line, subtitles made for your very file first, subtitle style, two subtitles at once, precise seeking, previous and next episode, a next episode card that spoils nothing, Skip Intro, a sleep timer, Picture Size, playback speed, Stream Info and Quality. When a movie has no sound in your language but another version has, APL TV offers to switch at the same moment.
-- **Multiview** on TVs and computers, **picture in picture**, a **backup channel**, and **recordings** (see [What's new](#whats-new)).
+- **TV guide** as a grid, from your provider's XMLTV guide (or Xtream's), with public guides for channels without one and **your own guides**; it shows at once at start-up and refreshes in the background. Search the Guide, reminders, and the episode numbers of series.
+- **The provider's replay (catch-up).** Past programs carry a replay mark in the guide: OK plays one from its start; a channel's menu has Start Over, also for a favorite whose other quality has the archive. When your provider refuses one address of a replay, APL TV tries the others, then the channel's other qualities. At the end, the next program is one press away, or starts by itself.
+- **The player.** Subtitles and Audio menus, OpenSubtitles with a delay and Sync to a Line, subtitles made for your very file first, subtitle style, two subtitles at once, precise seeking, previous and next episode, a next episode card that spoils nothing, Skip Intro (and recaps and credits, from IntroDB), a sleep timer, Picture Size, playback speed, What Did They Say?, a pause screen, Stream Info and Quality. Subtitles are remembered for each title, and another copy of a movie is tried by itself when one doesn't play. H.265 (HEVC) and AV1 where your screen decodes them (Settings › Playback › Video Format puts the one you prefer first). When a movie has no sound in your language but another version has, APL TV offers to switch at the same moment. On Android, Dolby Digital and Dolby Digital Plus sound play through APL TV's own decoder on devices without one.
+- **Another player if you prefer.** Settings › Playback › Player: VLC, MX Player and others on Android, VLC or mpv on computers, with the next episodes after the one you start.
+- **Multiview** on TVs and computers: up to four channels, movies or episodes at once, or one big picture and a small one, with saved layouts and the sound that follows the tile you choose. **Picture in picture** from Live TV and the Guide. A **backup channel**: when a channel cuts out, the same channel from another playlist takes over.
+- **Beside the title, what really plays**: 4K or 1080p, HDR, the sound and its language, as the player reads them. **Preview pictures** when you move in a movie of your Jellyfin, Emby or Plex server. **Channel Volume** (a channel too loud or too quiet, set once) and **Night Mode**, on Android and computers. **Sharper Picture** for SD and HD on computers and in the browser (Supporter).
+- **Downloads.** Movies and episodes of your own Jellyfin, Emby or Plex server, kept on a phone, a tablet or a computer: they play without a network, and your place goes back to the server afterwards.
+- **Recordings.** A channel now, a program of the guide at its time, every airing of a program, or a match from Sports, MPEG-TS and HLS channels alike, to a USB drive (TV) or your Videos folder (computer). Record is also in the player's menu, and a channel that can't be recorded says why.
 
 ### Find
 
-- **Home, Apple TV style.** A large featured title, then Continue Watching, Up Next, Favorite Channels with what's on now, My List, Top 10 Today, Trending, Because You Watched, Top Picks for You, streaming services' rows (Netflix, Prime Video, Disney+, HBO Max and more, as each has them in your country) and genre rows in another order each day.
-- **Movies and series.** New, the Top 100, My List, genres and your provider's categories in one list, filters by quality and sound, IMDb ratings on every cover, and a page for each title: the plot in your language (TMDB), the cast and a page for each actor, the saga, More Like This from your own catalog, trailers and extras played in the app, seasons and episodes with the ones you watched ticked, and the map of episode ratings. Versions of one title (languages, 4K, Dolby Vision) are grouped: the best one for your screen in your language is picked.
+- **Home, Apple TV style.** A large featured title, then Continue Watching, Up Next, Favorite Channels with what's on now, My List, Top 10 Today, Trending, Because You Watched, Top Picks for You, streaming services' rows (Netflix, Prime Video, Disney+, HBO Max and more, as each has them in your country, each with a page of its whole catalog) and genre rows in another order each day. Covers are kept on the screen and show at once next time.
+- **Your Home, your way.** Collections of your own with a cover, rows you choose and order, a background theme, an accent color, the glass from see-through to solid, landscape cards.
+- **Find something to watch.** Surprise Me, three thumbs to rate, badges for new episodes and 4K, a calendar of your series' next episodes, and IMAX, Dolby Vision and Atmos versions told apart.
+- **Movies and series.** New, the Top 100, My List, genres and your provider's categories in one list, filters by quality and sound, IMDb ratings on every cover, and a page for each title: the plot in your language (TMDB), the cast and a page for each actor, the saga, More Like This from your own catalog, trailers and extras played in the app, seasons and episodes with the ones you watched ticked, and the map of episode ratings. Versions of one title (languages, 4K, Dolby Vision) are grouped, and the best one plays straight away: your format, quality and language, then 4K when your screen shows it. The titles, logos and posters are those of your country (France or Canada, Spain or Latin America, Brazil or Portugal), or the original ones, for each profile.
+- **Universes.** 45 sagas in story order or release order (Breaking Bad with Better Call Saul and El Camino, the Marvel Cinematic Universe, Star Wars, The Lord of the Rings...), with Watch in Order.
+- **Bring Your History.** A Letterboxd, Netflix or IMDb export, read on your own screen, ticks what you already watched. **Send It to the TV**: a TMDB, IMDb, Trakt or Letterboxd link shared from your phone opens its page on the TV.
 - **Classic Movies**, the 70s, 80s and 90s, Classic Series, and 2,700 **public domain movies** from the Internet Archive and Wikimedia Commons.
-- **Search** across channels, movies, series and past programmes, with an on-screen keyboard, your screen's own keyboard or your voice with Alexa.
+- **Search** across channels, movies, series and past programs, with suggestions before you type, an on-screen keyboard, your screen's own keyboard or your voice with Alexa.
 
 ### Your sources
 
-- **M3U playlists and Xtream accounts.** An M3U link that is really an Xtream one is read as Xtream, with covers, plots and the guide.
+- **M3U playlists and Xtream accounts.** A link, or an M3U file: on the device, on a USB drive, or sent to the TV from your phone. An M3U link that is really an Xtream one is read as Xtream, with covers, plots and the guide. **Backup servers**: when your provider's server doesn't answer, the other addresses it gave you take over.
+- **Each playlist, its own rules.** How often it refreshes, and what to load from it: live TV, movies, series, or only what you use.
 - **Stalker portals (MAG / Ministra).** The portal's address and a MAC address: channels and the newest titles in seconds, the rest in the background. Portals that only let a MAG box in play through APL TV's helper.
-- **Your media server.** Jellyfin and Emby (where you stopped syncs both ways) and Plex (a code on plex.tv/link), each with a tab of its own.
-- **Stremio addons**, with or without a Stremio account, in each title's Versions; **debrid services** (Real-Debrid, AllDebrid, TorBox); **torrents** played by APL TV's own engine.
+- **Your media server.** Jellyfin and Emby (where you stopped syncs both ways, and Jellyfin signs in with Quick Connect) and Plex (a code on plex.tv/link), each with a tab of its own.
+- **Stremio addons**, with or without a Stremio account, in each title's Versions, and Stremio's YouTube addon with its own YouTube Channels page; **debrid services** (Real-Debrid, AllDebrid, Premiumize, TorBox) that take over from each other, with **My Cloud**, what your account holds as a library, and magnet links; **torrents** played by APL TV's own engine, with the file's subtitles. Stream Filters leave out cinema copies, sizes or words you choose.
+- **Nuvio.** Sign in to your Nuvio account (e-mail or a code) to bring its addons, library and Continue Watching, add provider repositories and switch providers on. Each provider runs apart, with no access to your playlists or accounts.
 - **Your playlist as it is, or tidied.** At the first start APL TV asks: sort the categories, tidy the names and group a channel's versions, or keep your playlist exactly as your provider made it.
 
 ### For everyone at home
 
-- **Profiles** with Who's Watching, a code for each one if you want, **kids profiles**, and APL Launcher's profile picked up at the start.
-- **Hide what you don't want to see.** Adult categories are hidden by default. Hide whole themes (violence, horror, gore… 20 of them), single titles, channels, countries and categories.
+- **Profiles** with Who's Watching, a code for each one if you want, **kids profiles** (all their settings open with a grown-up's code, asked everywhere or on their profiles only), and APL Launcher's profile picked up at the start. Each profile can have a picture (an emoji or a photo), its own playlist (its own subscription, favorites and hidden categories), its own categories and its own Home: Manage Profiles › a profile.
+- **Your favorites kept safe.** Only real deletions travel between screens, and APL TV keeps a copy of your favorites, their order, hidden categories and groups each day: Settings › Playlists › Restore Favorites and Hidden Categories.
+- **Hide what you don't want to see.** Adult categories are hidden by default. Hide whole themes (violence, horror, gore… 20 of them), single titles, channels, countries and categories, or everything at once to show only what you watch.
 - **Age ratings in your country's own scale** (France -12 / -16, United States PG-13 / R, Germany FSK 16…).
 - **Trakt.** Link your account with a code: your watchlist and My List become one list, and what you watch goes to your Trakt history. APL TV uses Trakt but is not endorsed or certified by Trakt.
-- **Watch Together**, **Move to Another Screen** and the **APL TV account** (see [Account and Supporter](#account-and-supporter)).
+- **Watch Together.** Start a party from the player: friends type its 6-letter code and watch the same title at the same second, each from their own playlist. Watch Next is the list of the evening: anyone adds a title, and it starts for everybody.
+- **Move to Another Screen** (everything of a screen, playlists included, taken by a new one with a 10-letter code) and the **APL TV account** (see [Account and Supporter](#account-and-supporter)).
 
 ### On each screen
 
 - **TV:** everything with the remote, in the look of APL Launcher, with its sounds and its fonts. **Phone and tablet:** touch, swipes, Liquid Glass. **Computer:** the mouse, the keyboard, gamepads and the Steam Deck's controls.
 - **Set up from your phone.** A TV shows a QR code; your phone opens a page served by the TV itself on your Wi-Fi, protected by a one-time code and sealed with a key only your TV knows. Your phone can also edit your playlist: hide and order categories, make groups, order favorites, rename channels.
-- **Screen protection for OLED screens**, **Light Mode** for devices with 1 GB of memory, **Reduce Motion**.
+- **Text Size** from normal to extra large, **screen protection for OLED screens**, **Light Mode** for devices with 1 GB of memory, **Reduce Motion**.
+- **Reminders**, alerts on your phone through ntfy, Settings locked by a code, and a private session.
 - **Voice with Alexa.** The small [APL TV skill](alexa-skill/) brings your searches and channels to APL TV: "Alexa, ask APL TV to put on M6".
 - **Automatic updates.** On TVs and computers, APL TV checks this repository every 6 hours and updates itself when nothing is playing; your playlists and settings stay. Store versions are updated by their store. Settings › Updates, with a Stable or Beta channel.
 - **Send a Report and crash reports**, never without your OK.
-- English, French, German, Spanish, Italian, Polish and Brazilian Portuguese (it follows your screen's language).
+- English, French, German, Spanish, Italian, Polish, Brazilian Portuguese, Turkish, Arabic and Simplified Chinese (it follows your screen's language).
 
 ## Sports
 
@@ -117,16 +139,17 @@ The same app on every screen: same look, same features, same updates.
 
 A whole tab for sports, in the style of Apple TV and Apple Sports: live scores, your teams, and the channels of your own playlist that show each match.
 
-- **Every match, live.** Soccer, rugby, basketball, handball, volleyball, American football and ice hockey, more than a hundred competitions: the Premier League, LaLiga, Ligue 1, Serie A, the Bundesliga and the Champions League, the Six Nations and the Top 14, the NBA and the EuroLeague, the NFL, the NHL and many more. Matches in play come first and update by themselves.
+- **Every match, live.** Soccer, rugby, basketball, handball, volleyball, American football, ice hockey, boxing, wrestling (WWE, AEW) and MMA (PFL), more than a hundred competitions: the Premier League, LaLiga, Ligue 1, Serie A, the Bundesliga and the Champions League, the Six Nations and the Top 14, the NBA, every Division I college basketball game and the EuroLeague, the NFL, the NHL and many more. Matches in play come first and update by themselves, and the scores never run into the logos or the clock.
+- **Konferenz / RedZone.** When several matches of a league kick off together, a card shows them with their channels and opens a multiview of the games.
 - **Your teams.** Choose your sports, competitions, clubs and national teams. The banner shows your team's match in play or its next one, with a photo of the stadium, and My Teams keeps their results together.
-- **Where to watch it.** A match's page finds the channels of your playlist that show it, in your provider's guide or in the names of event channels, your language first. OK and it plays, or Record This Match, or open it in multiview. The official broadcasters in your country are shown too, weeks ahead.
+- **Where to watch it.** A match's page finds the channels of your playlist that show it, in your provider's guide, in public TV guides, in the names of event channels or in a channel named after one team, your language first. OK and it plays, or Record This Match, or open it in multiview. The official broadcasters in your country are shown too, weeks ahead.
 - **A match's page.** The score and the scorers, then Summary, Stats, Lineups and the Table, and for a finished match the official video summary, played in the app.
-- **Results, Today, Tomorrow, Upcoming and a calendar**, with a star when one of your teams plays. Hide Scores when you watch a match later.
+- **Results, Today, Tomorrow, Upcoming and a calendar**: the month at a glance with your teams' opponents, the matches of the day beside it, one team's season in a press. Hide Scores when you watch a match later.
 
 | | |
 |---|---|
 | ![Results](docs/images/sports-results.jpg) **Results:** your teams first, then each day, competition by competition. | ![A match's page](docs/images/sports-match.jpg) **A match's page:** the score, the video summary, stats, lineups and the table. |
-| ![Calendar](docs/images/sports-calendar.jpg) **Calendar:** your competitions day by day, a star when your team plays. | ![Favorites](docs/images/sports-favorites.jpg) **Favorites:** sports, competitions, clubs and national teams. |
+| ![Calendar](docs/images/sports-calendar.jpg) **Calendar:** when your teams play, what else is on that day and on which channel; one team's whole season in a press. | ![Favorites](docs/images/sports-favorites.jpg) **Favorites:** sports, competitions, clubs and national teams. |
 
 ## Screenshots
 
@@ -138,6 +161,7 @@ A whole tab for sports, in the style of Apple TV and Apple Sports: live scores, 
 | ![Series](docs/images/series.jpg) **Series:** seasons, episodes with their own pictures and plots, the cast. | ![Movies](docs/images/movies.jpg) **Movies:** the genres and your categories in one list, IMDb ratings on every cover. |
 | ![Live TV](docs/images/live.jpg) **Live TV:** the channel plays behind, what's on now and next. | ![TV guide](docs/images/guide.jpg) **TV guide:** a grid of the next hours, the channel behind. |
 | ![Player](docs/images/player.jpg) **The player:** Apple TV style bar, precise seeking, ends at. | ![Subtitles](docs/images/subtitles.jpg) **Subtitles:** the video's tracks, OpenSubtitles, delay and style. |
+| ![Video Store](docs/images/video-store.jpg) **The Video Store:** your movies and series on the shelves of a 90s store, in 3D. | ![Cinema Passport](docs/images/cinema-passport.jpg) **The Cinema Passport:** the countries, the decades and the people of all you watched. |
 
 **On the iPhone:** Live TV, Movies, a title's page, the guide and Who's Watching.
 
@@ -154,6 +178,8 @@ The screenshots use demo content only: open movies from the Blender Foundation (
 | Package | [`apl-tv.wgt`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv.wgt) | [`apl-tv-lg-webos.ipk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-lg-webos.ipk) | [`apl-tv-android.apk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-android.apk) |
 | Root needed | No | No | No |
 | Video player | Samsung's AVPlay | LG's own media player | ExoPlayer |
+| Dolby Digital sound | The TV's own | The TV's own | The device's, or APL TV's own decoder |
+| Another player | No | No | VLC, MX Player and others |
 | Multiview | Yes | Yes | Yes |
 | Recordings | To a USB drive | To a USB drive | To a USB drive |
 | Torrents | APL TV's engine, or the Stremio app's | APL TV's engine | APL TV's engine |
@@ -171,10 +197,12 @@ Samsung TVs of 2018 to 2020 (Tizen 4.0 to 5.5): [`apl-tv-tizen4.wgt`](https://gi
 |---|---|---|---|---|---|
 | Package | [`apl-tv-ios.ipa`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-ios.ipa) (App Store in January) | [`apl-tv-android.apk`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-android.apk) (Google Play soon) | [`APL-TV-Setup.exe`](https://github.com/Knikt/APL-TV/releases/latest/download/APL-TV-Setup.exe) or [`.zip`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-windows-x64.zip) | [`.dmg`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-macos-universal.dmg), Apple chips and Intel | [`.flatpak`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-linux-x86_64.flatpak) or [`.AppImage`](https://github.com/Knikt/APL-TV/releases/latest/download/apl-tv-linux-x86_64.AppImage) |
 | Controls | Touch | Touch | Mouse, keyboard, gamepad | Mouse, keyboard, gamepad | Mouse, keyboard, gamepad, the Deck's controls |
+| Another player | No | VLC, MX Player and others | VLC or mpv | VLC or mpv | VLC or mpv (not in the Flatpak) |
+| Dolby Digital sound | The device's | The device's, or APL TV's own decoder | APL TV's own decoder | APL TV's own decoder | APL TV's own decoder |
 | Torrents and debrid | The `.ipa` only, not the App Store version | Yes | Yes | Yes | Yes |
 | Updates | The `.ipa` by itself, the App Store version by the App Store | By itself | By itself; a new install from Releases when its own part changes | The same | The same |
 
-On computers, multiview and recordings work as on a TV (recordings go to your Videos folder, Movies on a Mac). The Mac version is signed by Apple from January: until then, macOS asks you once to allow it (System Settings › Privacy & Security › Open Anyway).
+On computers, multiview and recordings work as on a TV (recordings go to your Videos folder, Movies on a Mac). [APL TV Web](http://web.aplsuite.com) runs in any browser with nothing to install; recordings, pausing live TV, torrents and editing from your phone need an installed APL TV. The Mac version is signed by Apple from January: until then, macOS asks you once to allow it (System Settings › Privacy & Security › Open Anyway).
 
 Tell us in an [issue](../../issues/new/choose) how it runs on yours: the form asks for your screen, and each issue and pull request gets its label. Issues for [Samsung](../../issues?q=is%3Aissue+label%3Asamsung), [LG](../../issues?q=is%3Aissue+label%3Alg-webos), [Android TV](../../issues?q=is%3Aissue+label%3Aandroid-tv), [iPhone and iPad](../../issues?q=is%3Aissue+label%3Aiphone-ipad), [Android phone](../../issues?q=is%3Aissue+label%3Aandroid-phone), [Windows](../../issues?q=is%3Aissue+label%3Awindows), [Mac](../../issues?q=is%3Aissue+label%3Amacos), [Linux](../../issues?q=is%3Aissue+label%3Alinux).
 
@@ -192,6 +220,7 @@ What people told us about their own screens, in issues and on Reddit. Tell us ab
 | Samsung S95B | Tizen 6.5 | Running, with Vetro | |
 | Samsung The Frame QN75LS03AAFXZC (2021) | Tizen 6 | Playlists, movies | A bit slow at times |
 | Samsung The Frame QE50LS03AAUXXN (2021) | Tizen 6 | Running | |
+| Samsung Neo QLED (2021) | Tizen 6 | Running | |
 | Samsung S90 (2026) | Tizen 10 | Installed and running | |
 | LG OLED G5 | webOS 25 | Everything (the developer's own screen) | |
 | LG 43UR7500PSC | webOS 23 | A big Stalker portal: live TV, movies and series, through APL TV's helper for its MAG-only movies | |
@@ -290,7 +319,7 @@ cd desktop; npm install; npm start   # Windows, Mac, Linux (Electron)
 
 ## Add your playlist
 
-**On a TV:** APL TV › Settings › Playlists › Add a Playlist › **From Your Phone**: scan the QR code with your phone (on the same Wi-Fi), type or paste your M3U link, your Xtream server, username and password, your Stalker portal and MAC address, or your Jellyfin or Emby server, and tap Send to the screen. **On a phone or a computer:** type or paste it right in APL TV. For Plex, choose **Your Media Server** › Plex and type the code on plex.tv/link. Several playlists can be added.
+**On a TV:** APL TV › Settings › Playlists › Add a Playlist › **From Your Phone**: scan the QR code with your phone (on the same Wi-Fi), type or paste your M3U link (or choose a file), your Xtream server, username and password, your Stalker portal and MAC address, or your Jellyfin or Emby server, and tap Send to the screen. **On a phone or a computer:** type or paste it right in APL TV. For Plex, choose **Your Media Server** › Plex and type the code on plex.tv/link. Several playlists can be added.
 
 Optional, but recommended on a TV: a free [TMDB API key](https://www.themoviedb.org/settings/api) of your own (APL TV › Settings › TMDB Key). Without one, APL TV still shows posters and plots through its own data server.
 
@@ -331,7 +360,7 @@ Every such function has a name, so any key can run any of them:
 | `home` | the Home tab |
 | `tab:<id>` | a tab: `tab:live`, `tab:guide`, `tab:sports`, `tab:movies`, `tab:series`, `tab:search`, `tab:settings` |
 
-**Vetro** (Samsung): its Remapper turns a button into a key APL TV understands (a rule's actions are: open an app, press a key, screen off, nothing, MQTT), so make the button you want press a colour key, and `TV.mapKey` gives that key the function. A Remapper rule cannot start an app with data (it runs `app_launcher -s <app>` only), so `action=` is for tools that can: Vetro's `POST /exec` with `{"cmd": "..."}` runs a command on the TV, which could carry the data with `app_launcher`'s `__APP_SVC_OP_TYPE__ <operation> <key> <value>` arguments (not tried here).
+**Vetro** (Samsung): its Remapper turns a button into a key APL TV understands (a rule's actions are: open an app, press a key, screen off, nothing, MQTT), so make the button you want press a color key, and `TV.mapKey` gives that key the function. A Remapper rule cannot start an app with data (it runs `app_launcher -s <app>` only), so `action=` is for tools that can: Vetro's `POST /exec` with `{"cmd": "..."}` runs a command on the TV, which could carry the data with `app_launcher`'s `__APP_SVC_OP_TYPE__ <operation> <key> <value>` arguments (not tried here).
 
 ### Field measurements (Beta)
 
@@ -342,8 +371,19 @@ Search is timed on the device: every 25 searches, and when you leave Search, one
 
 **APL TV is free, and everything in it today stays free.** No account is needed.
 
-- **An APL TV account** is only useful to sync your screens and to unlock Supporter. Sign up in Settings › APL TV Account or on [aplsuite.com](https://aplsuite.com). Your profiles, Continue Watching, history, My List, favorites and settings are encrypted on your screen before they are sent: the server keeps them but cannot read them. Your playlists, their passwords and your keys (debrid, Plex, TMDB) never go to it: each screen keeps its own, and the same playlist on two screens is recognised by its address, so a movie stopped on the TV is found on the phone. A TV signs in by scanning its QR code with your phone. A recovery code, shown once, keeps your data if you forget your password.
-- **Supporter** keeps APL TV going and adds profiles 4 to 6, kids profiles and the map of episode ratings, on all the screens of your account: **$2.49 a month** or **$14.99 a year**, or **Lifetime at $29.99**, once (plus your country's VAT). Only on [aplsuite.com/supporter](https://aplsuite.com/supporter); APL TV never asks for a card.
+- **An APL TV account** is only useful to sync your screens and to unlock Supporter. Sign up in Settings › APL TV Account or on [aplsuite.com](https://aplsuite.com). Your profiles, Continue Watching, history, My List, favorites and settings are encrypted on your screen before they are sent: the server keeps them but cannot read them. Your playlists, their passwords and your keys (debrid, Plex, TMDB) never go to it: each screen keeps its own, and the same playlist on two screens is recognized by its address, so a movie stopped on the TV is found on the phone. A TV signs in by scanning its QR code with your phone. A recovery code, shown once, keeps your data if you forget your password.
+- **Supporter** keeps APL TV going, on all the screens of your account, and adds the extras below: **$2.49 a month** or **$14.99 a year**, or **Lifetime at $29.99**, once (plus your country's VAT). Only on [aplsuite.com/supporter](https://aplsuite.com/supporter); APL TV never asks for a card.
+
+| What Supporter adds | |
+|---|---|
+| **A movie night** | Showtime (curtain, ticket, lights down), the Video Store, the Lobby Poster on an old tablet |
+| **Something to watch** | Your Channels, Choose Together, Ask APL TV in your own words |
+| **With friends** | Talk While You Watch, Couch Cup leagues (joining is free) |
+| **For match days** | Match View, Stadium Mode, the radio's commentary |
+| **In the player** | Find the Scene, Who Is That?, Learn with Your Series, Subtitles on Your Phone, Automatic Subtitle Timing, Sharper Picture |
+| **The look** | Grand Cinema and Space Station, two themes in 3D, and Theme Music on the page of a series |
+| **For the family** | Profiles 4 to 6, kids profiles, Family Mode (time a day, bedtime, one more episode?) |
+| **For movie lovers** | The Cinema Passport, the map of episode ratings |
 
 APL TV sells no channels, no playlists and no subscriptions to content.
 
@@ -369,14 +409,14 @@ Ask on [r/APLSuite](https://www.reddit.com/r/APLSuite/), the subreddit of APL TV
 
 **Does my progress follow me from the TV to the phone?** With an APL TV account, yes: sign in on both, with the same playlist on both. Without an account, Move to Another Screen copies everything once.
 
-**Where do the Sports scores come from?** ESPN's public scoreboards, 365Scores for what ESPN doesn't have, the LFP for the channels of Ligue 1 and Ligue 2, stadium photos from Wikipedia, and the video summaries from the official YouTube channels. APL TV shows them; it streams nothing itself.
+**Where do the Sports scores come from?** ESPN's public scoreboards, 365Scores for what ESPN doesn't have, TheSportsDB for boxing and wrestling, the LFP for the channels of Ligue 1 and Ligue 2, stadium photos from Wikipedia, and the video summaries from the official YouTube channels. APL TV shows them; it streams nothing itself.
 
 **Something asks for a new install?** Stalker portals, pausing live TV, the phone page, torrents and the video summaries use APL TV's helper, which only changes with a new install: run APL Launcher Setup again (Samsung), install the latest `.ipk` (LG) or `.apk` (Android) once, or download the new version from Releases (computers). Samsung's helper and the Android app can now also update themselves. Everything else updates by itself.
 
 ## Privacy and security
 
 - Your playlists and accounts stay on your screen, in APL TV's own storage. They are only sent to your provider, and never written in logs. With an APL TV account you can choose to have them on your other screens too (Sync Playlists and Accounts, off at first): they are then encrypted on your screen first, and the server can't read them. MAC portals always stay on their screen.
-- APL TV talks to your provider; to TMDB, Stremio's Cinemeta and APL TV's data server (on Cloudflare) to look titles up; to IMDb's public datasets for ratings; to the guide sources; to OpenSubtitles through Stremio's public add-on when you look for subtitles; to IntroDB for Skip Intro; to your own Jellyfin, Emby or Plex server; for Sports to ESPN, 365Scores, the LFP and Wikipedia; to YouTube for trailers and video summaries; and to GitHub every 6 hours to look for an update (Settings › Updates turns it off). Only when you use them: Trakt, Stremio and your addons, your debrid service, the Internet Archive and Wikimedia Commons, ntfy.sh, the Alexa skill's private topic, the APL TV account server, and its crash relay when you send a report.
+- APL TV talks to your provider; to TMDB, Stremio's Cinemeta and APL TV's data server (on Cloudflare) to look titles up; to IMDb's public datasets for ratings; to the guide sources; to OpenSubtitles through Stremio's public add-on when you look for subtitles; to IntroDB for Skip Intro; to your own Jellyfin, Emby or Plex server; for Sports to ESPN, 365Scores, TheSportsDB, the LFP and Wikipedia; to YouTube for trailers and video summaries; and to GitHub every 6 hours to look for an update (Settings › Updates turns it off). For What People Say, only the title is sent, to Trakt, Bluesky, Mastodon and TMDB, and your reaction goes to APL TV's server without your name or your account (Settings turns it off). Only when you use them: podcasts (the fyyd.de directory for a search, then the show's own server), Trakt, Stremio and your addons, Nuvio and the providers you switch on, your debrid service, the Internet Archive and Wikimedia Commons, ntfy.sh, the Alexa skill's private topic, the APL TV account server, and its crash relay when you send a report.
 - **The APL TV account** is end-to-end encrypted: your password never leaves your screen, and what is synced is encrypted there with a key the server never sees. Watch Together keeps a party's title, position and first names on the same server for 12 hours, with no account needed.
 - The helper on the TV only answers APL TV itself, and the phone pages while their code is shown; what the phone and the TV say on the Wi-Fi is sealed. Websites opened in the TV's browser are refused.
 - Crash reports: after an unexpected stop, APL TV asks before sending anything. A report holds the last lines of APL TV's log, the screen's model and the app's version, never a password or a provider's address, and goes to a private GitHub repository only the developer reads.
@@ -384,9 +424,9 @@ Ask on [r/APLSuite](https://www.reddit.com/r/APLSuite/), the subreddit of APL TV
 
 ## Support APL TV
 
-APL TV is free and made by one person in my spare time. The best way to help is [Supporter](https://aplsuite.com/supporter), which also adds a few extras. You can also buy me a coffee on [Ko-fi](https://ko-fi.com/knikt), or star this repository. Never required: everything stays free.
+APL TV is free and made by one person in my spare time. The best way to help is [Supporter](https://aplsuite.com/supporter), which also adds a few extras. Starring this repository helps too. Never required: everything stays free.
 
-[![Support me on Ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/knikt)
+[![Become a Supporter](https://img.shields.io/badge/APL%20TV-Become%20a%20Supporter-e50914)](https://aplsuite.com/supporter)
 
 ## Credits
 
@@ -395,12 +435,14 @@ APL TV is made by **Knikt** (Gero Corp.)
 - Film and series data and pictures: [TMDB](https://www.themoviedb.org). This product uses the TMDB API but is not endorsed or certified by TMDB.
 - IMDb ratings through Stremio's Cinemeta and [IMDb's datasets](https://developer.imdb.com/non-commercial-datasets/) (personal and non-commercial use); subtitles from [OpenSubtitles](https://www.opensubtitles.org) through Stremio's OpenSubtitles add-on; intro and credits times from IntroDB.
 - TV guides: your provider's XMLTV, [epg.pw](https://epg.pw) and [iptv-epg.org](https://iptv-epg.org).
-- Sports: scores, match photos and broadcasters by ESPN, other sports by 365Scores, Ligue 1 and Ligue 2 channels by the LFP, stadium photos from Wikipedia (Wikimedia Commons, free licences), video summaries on YouTube from the official channels.
-- German by @heeeedi, Italian by @beLikeJo, and every translation and pull request received: thank you.
-- On Android, video is played by [AndroidX Media3 / ExoPlayer](https://github.com/androidx/media) (Apache License 2.0). On computers, [Electron](https://www.electronjs.org) (MIT), [hls.js](https://github.com/video-dev/hls.js) (Apache License 2.0) and [mpegts.js](https://github.com/xqq/mpegts.js) (Apache License 2.0). On iPhone and iPad, [Node.js for Mobile](https://github.com/nodejs-mobile/nodejs-mobile) (MIT).
-- The look, the sounds and the fonts come from APL Launcher. Without SF Pro, the [Inter](https://github.com/rsms/inter) Display font (SIL Open Font License 1.1).
+- Sports: scores, match photos and broadcasters by ESPN, other sports by 365Scores, boxing and wrestling by [TheSportsDB](https://www.thesportsdb.com), Ligue 1 and Ligue 2 channels by the LFP, stadium photos from Wikipedia (Wikimedia Commons, free licenses), video summaries on YouTube from the official channels.
+- German by @heeeedi, Italian by @beLikeJo, Simplified Chinese by @simle1986 and @weaponj, and every translation and pull request received: thank you.
+- On Android, video is played by [AndroidX Media3 / ExoPlayer, with its media session](https://github.com/androidx/media) (Apache License 2.0). The sports' icons are Google's [Material Symbols](https://github.com/google/material-design-icons) (Apache 2.0). The Random Episode icon comes from [Feather](https://github.com/feathericons/feather) (MIT). Sharper Picture follows [AMD FidelityFX Super Resolution 1](https://github.com/GPUOpen-Effects/FidelityFX-FSR) (MIT). On computers, [Electron](https://www.electronjs.org) (MIT), [hls.js](https://github.com/video-dev/hls.js) (Apache License 2.0) and [mpegts.js](https://github.com/xqq/mpegts.js) (Apache License 2.0). On iPhone and iPad, [Node.js for Mobile](https://github.com/nodejs-mobile/nodejs-mobile) (MIT).
+- The look, the sounds and the fonts come from APL Launcher. Without SF Pro, the [Inter](https://github.com/rsms/inter) Display font (SIL Open Font License 1.1). The printed faces of the Cinema Passport: [Cormorant](https://github.com/CatharsisFonts/Cormorant) and [Barlow](https://github.com/jpt/barlow), both under the SIL Open Font License 1.1.
+- The Video Store is built and lit in [Blender](https://www.blender.org) by the scripts of `tools/store3d/`, with models from [Poly Haven](https://polyhaven.com) and materials from [ambientCG](https://ambientcg.com), both CC0 (the list is in `app/3d/CREDITS.txt`).
+- The Grand Cinema theme is built and lit in Blender too (`tools/looks/`), with a model and materials from Poly Haven (CC0, `app/looks/CREDITS.txt`). Space Station is made the same way, with nothing taken from elsewhere. Their letters: [Limelight](https://fonts.google.com/specimen/Limelight) and [Bebas Neue](https://github.com/dharmatype/Bebas-Neue), [Michroma](https://fonts.google.com/specimen/Michroma) and [Archivo](https://fonts.google.com/specimen/Archivo), all under the SIL Open Font License 1.1.
 
-APL TV is not affiliated with Apple, Samsung, LG, Google, Amazon, Microsoft, Valve, TMDB, IMDb, OpenSubtitles, Stremio, Trakt, ESPN, 365Scores, the LFP, YouTube, any league or club, or any IPTV provider. Names and logos belong to their owners.
+APL TV is not affiliated with Apple, Samsung, LG, Google, Amazon, Microsoft, Valve, Dolby, TMDB, IMDb, OpenSubtitles, Stremio, Nuvio, Trakt, ESPN, 365Scores, TheSportsDB, the LFP, YouTube, any league or club, or any IPTV provider. Names and logos belong to their owners.
 
 ## License
 

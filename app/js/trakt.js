@@ -15,11 +15,10 @@
 (function (global) {
     "use strict";
     var TV = global.TV, T = TV.t;
-    var SERVER = "https://apl-tv-account.apl-tv.workers.dev", API = "https://api.trakt.tv", AUTH = "https://auth.trakt.tv";
-    // (tests: another account server, another Trakt)
-    function ls(k) { try { return global.localStorage.getItem(k); } catch (e) { return null; } }
-    function lsSet(k, v) { try { global.localStorage.setItem(k, v); } catch (e) {} }
-    function server() { return ls("apltv.accountServer") || SERVER; }
+    var API = "https://api.trakt.tv", AUTH = "https://auth.trakt.tv";
+    // (2.5) js/tracker.js (the public id, a title's TMDB id, My List as such ids)
+    var C = TV.tracker, ls = C.ls, tmdbNow = C.tmdbNow, tmdbOf = C.tmdbOf, isSeries = C.isSeries, keyOf = C.keyOf;
+    // (tests: another Trakt)
     function api() { return ls("apltv.traktApi") || API; }
     function auth() { return ls("apltv.traktAuth") || AUTH; }
     function D() { return TV.data; }
@@ -42,16 +41,7 @@
             return { status: r.status, j: j || {} };
         });
     }
-    /* APL TV's public id on Trakt (kept: the account server can be away when a code is asked) */
-    function appId() {
-        return TV.http(server() + "/v1/trakt/info", { timeout: 15000 }).then(function (r) {
-            var j = null;
-            try { j = JSON.parse(r.text); } catch (e) {}
-            if (r.status === 200 && j && j.id) { lsSet("apltv.traktId", j.id); return j.id; }
-            if (r.status === 503) throw Object.assign(new Error(T("Trakt is not ready in APL TV yet.")), { notReady: true });
-            throw new Error("HTTP " + r.status);
-        }).catch(function (e) { var kept = ls("apltv.traktId"); if (kept && !e.notReady) return kept; throw e; });
-    }
+    function appId() { return C.appId("trakt", T("Trakt is not ready in APL TV yet.")); }
     function expOf(t) { return ((+t.created_at || Date.now() / 1000) + (+t.expires_in || 86400)) * 1000; }
 
     /* ---------- the link: a code to type on Trakt's page ----------
@@ -165,19 +155,6 @@
         return page(1);
     }
 
-    /* ---------- what Trakt knows a title by: its TMDB id ---------- */
-    function tmdbNow(item) {
-        if (!item) return 0;
-        if (+item.tmdb) return +item.tmdb;
-        var k = TV.meta && TV.meta.known && TV.meta.known(item);
-        return k && k.tmdbId ? +k.tmdbId : 0;
-    }
-    function tmdbOf(item) {
-        var id = tmdbNow(item);
-        if (id || !item || !TV.meta) return Promise.resolve(id || 0);
-        return TV.meta.lookup(item).then(function (m) { return m && m.tmdbId ? +m.tmdbId : 0; }, function () { return 0; });
-    }
-    function isSeries(item) { return !!item && item.kind === "series"; }
     /* A movie or an episode: { req: as Trakt's scrobble names it, tick: as the ticks keep it } */
     function what(item, ep) {
         if (!item || item.kind === "replay") return Promise.resolve(null);
@@ -223,6 +200,11 @@
         if (!id) return false;
         if (ep) { var x = s.s && s.s[id]; return !!(x && x[ep.season + ":" + ep.episode]); }
         return !isSeries(item) && !!(s.m && s.m[id]);
+    }
+    // (2.5.5, #189) the episodes of a series watched on Trakt, { "season:episode": 1 }, or null
+    function seenEps(item) {
+        var s = item && opt("ticks") ? TV.load("traktSeen", null) : null, id = s && s.s ? tmdbNow(item) : null, x = id ? s.s[id] : null;
+        return x && Object.keys(x).length ? x : null;
     }
     function seenSet(w, on) {
         var s = TV.load("traktSeen", null) || { m: {}, s: {} };
@@ -281,25 +263,39 @@
        one side goes from the other. A title of the watchlist found in no playlist is not added (looked for again next
        time); a title of My List with no TMDB id stays here only. */
     var applying = false;
-    function keyOf(kind, id) { return (kind === "series" ? "s" : "m") + id; }
-    function myItems() {
-        var d = D(), out = {};
-        ["movies", "series"].forEach(function (k) {
-            (d.itemsIn(k, "mylist") || []).forEach(function (it) { out[it.id] = it; (it.versions || []).forEach(function (v) { if (v && v.id) out[v.id] = it; }); });
+    /* (3.0, #209) Trakt names a title in English only. A playlist in French has it under its French name: the only copy
+       found was another language's, kept under the English one (the Arabic "Harry Potter and the..." on a French profile, its
+       Arabic cover in My List), or none at all. The titles not found in your language are looked for again by the name
+       TMDB gives them in it; the copies found that way come first. */
+    function findMine(kind, list, only) {
+        var M = TV.meta;
+        return D().findTitles(kind, list, only).then(function (first) {
+            var good = {};
+            first.forEach(function (x) { if (x._ref && !x.virtual && !(D().foreign && D().foreign(x))) good[+x._ref.id] = 1; });
+            var ask = TV.lang === "en" || !M || !M.enabled() || !M.want ? [] : list.filter(function (r) { return r.id && r.t && !good[+r.id]; }).slice(0, TV.SMALL ? 40 : 100);
+            if (!ask.length) return first;
+            return Promise.all(ask.map(function (r) {
+                return new Promise(function (done) {
+                    setTimeout(function () { done(null); }, 25000);
+                    M.want({ kind: kind === "series" ? "series" : "movie", name: r.t, title: r.t, year: r.y, _ref: { id: r.id } }, function (m) {
+                        if (!m || !m.title || +m.tmdbId !== +r.id || TV.smart.fold(m.title) === TV.smart.fold(r.t)) { done(null); return; }
+                        var o = {}, k; for (k in r) o[k] = r[k];
+                        o.t = m.title; o.o = r.t;
+                        done(o);
+                    });
+                });
+            })).then(function (named) {
+                named = named.filter(Boolean);
+                if (!named.length) return first;
+                return D().findTitles(kind, named, true).then(function (more) {
+                    // the copies in your language first (findTitles ranks them), the others of the same title after
+                    var got = {};
+                    more.forEach(function (x) { got[x.id] = 1; });
+                    TV.log("trakt: " + more.length + " copies found by their names in " + TV.lang);
+                    return more.concat(first.filter(function (x) { return !got[x.id]; }));
+                });
+            });
         });
-        return out;
-    }
-    // My List as Trakt keys { "m603": [item ids] }; a title whose playlist is not loaded keeps its last key
-    function localKeys(s) {
-        var ids = D().myList(), items = null, out = {}, map = s.map || {}, asks = [], keep = {};
-        ids.forEach(function (id) {
-            if (map[id] !== undefined) { keep[id] = map[id]; if (map[id]) (out[map[id]] = out[map[id]] || []).push(id); return; }
-            items = items || myItems();
-            var it = items[id];
-            if (!it) return;
-            asks.push(tmdbOf(it).then(function (t) { var k = t ? keyOf(it.kind, t) : ""; keep[id] = k; if (k) (out[k] = out[k] || []).push(id); }));
-        });
-        return Promise.all(asks).then(function () { return { keys: out, map: keep }; });
     }
     function pullList() {
         return Promise.all([all("/sync/watchlist/movies"), all("/sync/watchlist/shows")]).then(function (rs) {
@@ -311,16 +307,23 @@
     }
     function syncList() {
         if (!opt("list") || !D() || !D().myList) return Promise.resolve();
-        return Promise.all([pullList(), localKeys(state())]).then(function (got) {
+        return Promise.all([pullList(), C.localKeys((state() || {}).map)]).then(function (got) {
             var R = got[0], L = got[1].keys, map = got[1].map, s = state(), B = (s && s.wl) || {}, k, adds = [], outs = [], push = { movies: [], shows: [] }, drop = { movies: [], shows: [] };
             if (!s) return;
             for (k in R) if (!B[k] && !L[k]) adds.push(R[k]);                                                           // new on Trakt
-            for (k in B) if (!R[k] && L[k]) outs = outs.concat(L[k]);                                                    // taken out on Trakt
-            for (k in L) if (!B[k] && !R[k]) (k.charAt(0) === "s" ? push.shows : push.movies).push({ ids: { tmdb: +k.slice(1) } });   // new here
+            var gone = 0, had = 0;
+            for (k in B) had++;
+            for (k in B) if (!R[k] && L[k]) { outs = outs.concat(L[k]); gone++; }                                       // taken out on Trakt
+            // (2.5) most of a big list gone at once (a Trakt that answered badly, an account emptied): believed when the next sync says it too
+            var many = gone > 20 && gone * 2 > had && !s.many;
+            if (many) { TV.log("trakt: " + gone + " titles gone from Trakt at once: looked at again before they leave My List"); outs = []; }
+            // (2.5) a title Trakt answered "not_found" is not asked again for 30 days, and is never taken as agreed (s.nf)
+            var NF = s.nf || {}, nowMs = Date.now();
+            for (k in L) if (!B[k] && !R[k] && !(NF[k] && nowMs - NF[k] < 30 * 86400000)) (k.charAt(0) === "s" ? push.shows : push.movies).push({ ids: { tmdb: +k.slice(1) } });   // new here
             for (k in B) if (!L[k] && R[k]) (k.charAt(0) === "s" ? drop.shows : drop.movies).push({ ids: { tmdb: +k.slice(1) } });   // taken out here
             var finds = ["movies", "series"].map(function (kind) {
                 var want = adds.filter(function (a) { return a.kind === kind; });
-                return want.length ? D().findTitles(kind, want.map(function (a) { return { id: a.id, t: a.t, y: a.y }; })) : Promise.resolve([]);
+                return want.length ? findMine(kind, want.map(function (a) { return { id: a.id, t: a.t, y: a.y }; })) : Promise.resolve([]);
             });
             return Promise.all(finds).then(function (found) {
                 var added = {};
@@ -338,7 +341,13 @@
                 var sends = [], pushed = {};
                 push.movies.forEach(function (x) { pushed["m" + x.ids.tmdb] = 1; });
                 push.shows.forEach(function (x) { pushed["s" + x.ids.tmdb] = 1; });
-                if (push.movies.length || push.shows.length) sends.push(call("POST", "/sync/watchlist", push).then(null, function (e) {
+                var unknown = {};
+                if (push.movies.length || push.shows.length) sends.push(call("POST", "/sync/watchlist", push).then(function (r) {
+                    var no = (r && r.j && r.j.not_found) || {};
+                    (no.movies || []).forEach(function (x) { if (x && x.ids && x.ids.tmdb) unknown["m" + x.ids.tmdb] = 1; });
+                    (no.shows || []).forEach(function (x) { if (x && x.ids && x.ids.tmdb) unknown["s" + x.ids.tmdb] = 1; });
+                    for (var u in unknown) delete pushed[u];                // Trakt does not have it: not agreed
+                }, function (e) {
                     if (e.status === 420) { TV.toast(T("Your Trakt watchlist is full: Trakt's free accounts keep a limited number of titles."), true); pushed = {}; return; }
                     throw e;
                 }));
@@ -347,6 +356,14 @@
                     var n = state(), wl = {};
                     if (!n) return;
                     for (k in L) if (R[k] || pushed[k]) wl[k] = 1;                          // agreed now: on both sides
+                    for (k in B) if (!L[k] && !R[k]) delete wl[k];
+                    // a title still in the old agreement but missing there (kept here while a bulk loss waits) stays agreed
+                    if (many) for (k in B) if (L[k] && !R[k]) wl[k] = 1;
+                    var nf = {};
+                    for (k in NF) if (nowMs - NF[k] < 30 * 86400000 && L[k]) nf[k] = NF[k];
+                    for (k in unknown) nf[k] = nowMs;
+                    n.nf = nf;
+                    if (many) n.many = 1; else delete n.many;
                     n.wl = wl; n.map = map;
                     setState(n);
                     TV.log("trakt: My List: " + adds.length + " new on Trakt (" + Object.keys(added).length + " found here), " + outs.length + " taken out, " +
@@ -421,7 +438,7 @@
             setMore("pbUsed", keep);
             if (!todo.length || !d || !d.findTitles || !d.syncResumes) return;
             function refs(type) { return todo.filter(function (x) { return x.type === type; }).map(function (x) { return refOf("", type === "movie" ? x.movie : x.show); }).filter(Boolean); }
-            return Promise.all([d.findTitles("movies", refs("movie"), true), d.findTitles("series", refs("episode"), true)]).then(function (f) {
+            return Promise.all([findMine("movies", refs("movie"), true), findMine("series", refs("episode"), true)]).then(function (f) {
                 var out = [], eps = 0;
                 function mine(list, id) { for (var i = 0; i < list.length; i++) { var it = list[i], s = d.sourceOf && d.sourceOf(it); if (+(it._ref && it._ref.id) === id && !(s && (s.type === "jellyfin" || s.type === "plex"))) return it; } return null; }
                 function newer(key, at) { var e = d.resumeOf(key); return !e || e.at < at - 300000; }
@@ -429,7 +446,7 @@
                     var at = Date.parse(x.paused_at), p = +x.progress / 100;
                     if (x.type === "movie" && x.movie && x.movie.ids) {
                         var it = mine(f[0], +x.movie.ids.tmdb), dur = (+x.movie.runtime || 0) * 60, pos = Math.round(dur * p);
-                        if (it && dur && pos >= 60 && !d.finished(pos, dur, true) && newer(it.id, at)) out.push({ key: it.id, at: at, item: it.id, pos: pos, dur: dur });
+                        if (it && dur && pos >= d.BEGUN && !d.finished(pos, dur, true) && newer(it.id, at)) out.push({ key: it.id, at: at, item: it.id, pos: pos, dur: dur });
                         return null;
                     }
                     var sh = x.type === "episode" && x.show && x.show.ids && mine(f[1], +x.show.ids.tmdb), e = x.episode;
@@ -439,7 +456,7 @@
                         var list = (info && info.seasons && info.seasons[e.season]) || [], ep = null;
                         list.forEach(function (y) { if (+y.episode === +e.number) ep = ep || y; });
                         var len = (+e.runtime || 0) * 60 || +(ep && ep.dur) || 0, at2 = Math.round(len * p);
-                        if (!ep || !len || at2 < 60 || d.finished(at2, len, false)) return;
+                        if (!ep || !len || at2 < d.BEGUN || d.finished(at2, len, false)) return;
                         var label = T("S{s} E{e}", { s: e.season, e: e.number }) + ((ep.title || e.title) ? " · " + (ep.title || e.title) : "");
                         out.push({ key: sh.id + "|" + ep.id, at: at, item: sh.id, ep: ep.id, pos: at2, dur: len, epLabel: label });
                         out.push({ key: sh.id, at: at, item: sh.id, ep: ep.id, pos: at2, dur: len, epLabel: label, series: true });
@@ -460,7 +477,7 @@
         var f = finds[name];
         if (f && f.at === m.at && f.gen === catGen) return f.p;
         var only = name !== "recs", refs = m.list.map(function (x) { var r = {}, k; for (k in x) r[k] = x[k]; return r; });
-        var p = Promise.all([d.findTitles("movies", refs.filter(function (x) { return x.k === "m"; }), only), d.findTitles("series", refs.filter(function (x) { return x.k === "s"; }), only)]).then(function (rs) {
+        var p = Promise.all([findMine("movies", refs.filter(function (x) { return x.k === "m"; }), only), findMine("series", refs.filter(function (x) { return x.k === "s"; }), only)]).then(function (rs) {
             var by = {}, out = [];
             rs[0].forEach(function (it) { var id = it._ref && +it._ref.id; if (id && !by["m" + id]) by["m" + id] = it; });
             rs[1].forEach(function (it) { var id = it._ref && +it._ref.id; if (id && !by["s" + id]) by["s" + id] = it; });
@@ -523,9 +540,11 @@
     TV.trakt = {
         linked: linked, opt: opt, setOpt: setOpt, user: function () { var s = state(); return (s && s.user) || null; },
         startLink: startLink, unlink: unlink, syncNow: function () { dirty = true; return run(); },
-        watch: watch, seen: seen, mark: mark,
+        watch: watch, seen: seen, seenEps: seenEps, mark: mark,
         // (2.3, #123) Home's "Recommended by Trakt", Series > Calendar, Because You Watched and Top Picks (js/home.js, js/vod.js)
-        titles: titles, list: listOf
+        titles: titles, list: listOf,
+        // (2.5) js/passport.js: all you watched, [movies, series], with their year and country
+        watched: function () { return Promise.all([all("/sync/watched/movies?extended=full"), all("/sync/watched/shows?extended=full")]); }
     };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else setTimeout(start, 0);
 })(window);

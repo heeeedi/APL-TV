@@ -15,7 +15,6 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
-import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.extractor.DefaultExtractorsFactory;
@@ -63,8 +62,9 @@ final class Tiles {
             .setUserAgent("APL TV (Android)").setAllowCrossProtocolRedirects(true).setConnectTimeoutMs(15000).setReadTimeoutMs(20000);
         // a small cushion each: four players share the memory the app may use
         DefaultLoadControl load = new DefaultLoadControl.Builder().setBufferDurationsMs(8000, 20000, 2000, 4000).setTargetBufferBytes(16 << 20).build();
-        ExoPlayer p = new ExoPlayer.Builder(act, new DefaultRenderersFactory(act).setEnableDecoderFallback(true))
-            .setMediaSourceFactory(new DefaultMediaSourceFactory(http, ex))
+        // (2.4.2) the main player's renderers: MP2 and Dolby sound with our own decoders where the device has none (or a silent one)
+        ExoPlayer p = new ExoPlayer.Builder(act, new Player.SyncedRenderers(act).setEnableDecoderFallback(true))
+            .setMediaSourceFactory(new TsSounds(null).with(new DefaultMediaSourceFactory(http, ex), http))       // (3.5, #152) not the description for the blind
             .setLoadControl(load)
             .build();
         p.addListener(new androidx.media3.common.Player.Listener() {
@@ -88,7 +88,7 @@ final class Tiles {
         PlayerView v = view[i];
         double[] r = rect[i];
         if (v == null || r == null) return;
-        float k = (web != null && web.getWidth() > 0 ? web.getWidth() : act.getResources().getDisplayMetrics().widthPixels) / Player.pageW;
+        float k = Player.pageK(web, act);
         FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(Math.max(1, Math.round((float) r[2] * k)), Math.max(1, Math.round((float) r[3] * k)));
         p.leftMargin = Math.round((float) r[0] * k);
         p.topMargin = Math.round((float) r[1] * k);
@@ -105,10 +105,11 @@ final class Tiles {
         String l = url[i].toLowerCase();
         if (l.contains(".m3u8") || l.contains("/hls/") || l.contains("format=m3u8")) b.setMimeType(MimeTypes.APPLICATION_M3U8);
         else if (l.contains(".mpd")) b.setMimeType(MimeTypes.APPLICATION_MPD);
-        p.setVolume(loud[i] ? 1f : 0f);
+        p.setVolume(loud[i] ? level : 0f);
         if (at[i] > 0) p.setMediaItem(b.build(), at[i]); else p.setMediaItem(b.build());
         p.setPlayWhenReady(true);
         p.prepare();
+        if (loud[i]) told();
     }
 
     // (2.3) the movies' places, each second while one plays (the page reads them on its own thread)
@@ -146,16 +147,22 @@ final class Tiles {
     double dur(int i) { long[] d = durMs; return i < 0 || i >= N ? 0 : d[i] / 1000.0; }
     void volume(int i, boolean on) {
         if (i < 0 || i >= N) return;
-        ui.post(() -> { loud[i] = on; if (exo[i] != null) exo[i].setVolume(on ? 1f : 0f); });
+        ui.post(() -> { loud[i] = on; if (exo[i] != null) exo[i].setVolume(on ? level : 0f); told(); });
     }
     void stop(int i) {
         if (i < 0 || i >= N) return;
-        ui.post(() -> { url[i] = null; rect[i] = null; loud[i] = false; free(i); });
+        ui.post(() -> { url[i] = null; rect[i] = null; loud[i] = false; free(i); told(); });
     }
+    // (2.5.7) lowered or silent while another app speaks (Player.java soundFocus)
+    private float level = 1f;
+    Runnable changed;
+    private void told() { if (changed != null) changed.run(); }
+    boolean heard() { for (int i = 0; i < N; i++) if (loud[i] && exo[i] != null) return true; return false; }
+    void level(float f) { level = f; for (int i = 0; i < N; i++) if (exo[i] != null) exo[i].setVolume(loud[i] ? f : 0f); }
     void replace() { ui.post(() -> { for (int i = 0; i < N; i++) place(i); }); }
 
     /* The app in the background: the decoders go back to the device; the same tiles again on return */
-    void suspend() { ui.post(() -> { away = true; for (int i = 0; i < N; i++) free(i); }); }
+    void suspend() { ui.post(() -> { away = true; for (int i = 0; i < N; i++) free(i); told(); }); }
     void restore() { ui.post(() -> { if (!away) return; away = false; for (int i = 0; i < N; i++) start(i); ticking(); }); }
     /* The page is gone (MainActivity.pageGone) or the app closes: at once, on Android's main thread, before a new page goes over the video */
     void releaseNow() { for (int i = 0; i < N; i++) { url[i] = null; rect[i] = null; loud[i] = false; free(i); } away = false; }

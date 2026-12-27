@@ -24,6 +24,8 @@
     /* (2.0) The App Store's iPhone and iPad version: no update of its own, the App Store brings them (Apple's rule
        2.5.2: no code downloaded that changes what the app does). The .ipa installed by hand keeps them. */
     if (TV.IOS && global.APLiOS && global.APLiOS.store) return;
+    // every store's package too (2.5.7: Amazon's, Samsung's and LG's as Google Play's): the store tries each version, and brings it
+    if (TV.STORE) return;
 
     var busy = false;
     // (2.0.3) a downloaded version boot.js set aside: why, once in the log (and so in a crash report)
@@ -57,20 +59,126 @@
             return getText(raw() + name);
         });
     }
+    /* (2.4, #133, mail of 17/12) The downloaded version took 4.3 of the 5.2 million characters a page may keep on
+       Chromium (its code with every comment and indentation): the favorites, hidden categories and settings had the
+       rest, and once it was full their changes were not kept past the next start. Kept without the comment lines and
+       the indentation: a fifth smaller, the same code (lines are never joined, so the code reads as before; js/boot.js
+       sets a version that fails aside). */
+    function slimText(text, css) {
+        var lines = String(text).split("\n"), out = [], inC = false;
+        for (var i = 0; i < lines.length; i++) {
+            var t = lines[i].replace(/^[ \t]+/, "").replace(/[ \t\r]+$/, "");
+            if (inC) {
+                var e = t.indexOf("*/");
+                if (e < 0) continue;
+                inC = false; t = t.slice(e + 2).replace(/^[ \t]+/, "");
+            } else if (t.slice(0, 2) === "/*") {
+                var e2 = t.indexOf("*/", 2);
+                if (e2 < 0) { inC = true; continue; }
+                t = t.slice(e2 + 2).replace(/^[ \t]+/, "");
+            }
+            if ((!css && t.slice(0, 2) === "//") || !t) continue;
+            out.push(t);
+        }
+        return out.join("\n");
+    }
+    function slim(bundle) {
+        if (bundle.small || !bundle.files) return bundle;
+        Object.keys(bundle.files).forEach(function (p) { bundle.files[p] = slimText(bundle.files[p], /\.css$/.test(p)); });
+        bundle.small = 1;
+        return bundle;
+    }
+    U.slimText = slimText;
+    // the version downloaded before 2.4, as it was kept: made smaller once, at the next start
+    function slimSaved() {
+        try {
+            var text = global.localStorage.getItem(U.KEY), b = text && JSON.parse(text);
+            if (!b || b.small || !b.files) return 0;
+            var small = JSON.stringify(slim(b));
+            global.localStorage.setItem(U.KEY, small);
+            TV.log("update: the downloaded version kept smaller (" + text.length + " to " + small.length + " characters)");
+            return text.length - small.length;
+        } catch (e) { TV.log("update: could not make the downloaded version smaller: " + e.message); return 0; }
+    }
+    setTimeout(function () { if (global.TV_BOOT_OK !== false) slimSaved(); }, 15000);
+    TV.onFull(slimSaved);
     function save(bundle) {
-        var text = JSON.stringify(bundle);
+        var text = JSON.stringify(slim(bundle));
         try { global.localStorage.setItem(U.KEY, text); return; } catch (e) {}
         // Not enough room: the old downloaded version goes first, then once more
-        try { global.localStorage.removeItem(U.KEY); global.localStorage.setItem(U.KEY, text); }
-        catch (e2) { throw new Error(T("not enough space on the screen")); }
+        var old = null;
+        try { old = global.localStorage.getItem(U.KEY); } catch (e4) {}
+        try { global.localStorage.removeItem(U.KEY); global.localStorage.setItem(U.KEY, text); return; } catch (e2) {}
+        /* (2.4.3, #163, PR #162 by heeeedi) The page's storage is a small fixed one (5.2 million characters on Chromium),
+           whatever room the TV has: once what APL TV can fetch or make again had filled the rest, every update was
+           refused, for good. That goes, a part at a time, until the update fits; never your things */
+        var freed = 0, n;
+        for (var i = 0; i < 12; i++) {
+            n = TV.makeRoom(1);
+            if (!n) break;
+            freed += n;
+            try { global.localStorage.setItem(U.KEY, text); TV.log("update: kept after making room (" + freed + " characters of caches, made again when needed)"); return; } catch (e3) {}
+        }
+        // (2.5.1, #184) the version in use comes back: without it the next start opened the one installed at first, months older
+        if (old) try { global.localStorage.setItem(U.KEY, old); } catch (e5) {}
+        TV.log("update: " + text.length + " characters do not fit in the page's storage" + (freed ? ", " + freed + " freed" : ""));
+        throw new Error(T("not enough space on the screen"));
     }
+    // what is fetched or worked out again by itself, the least missed first (js/core.js TV.makeRoom)
+    ["logoInk", "sportsLogoTint", "sportsLogoLook2", "sportsLogos", "progArt", "stremioHas", "stremioImdb"].forEach(function (k) {
+        TV.onFull(function () {
+            var v = null;
+            try { v = global.localStorage.getItem("apltv." + k); } catch (e) {}
+            if (!v || v.length < 200) return 0;
+            TV.drop(k);
+            return v.length;
+        });
+    });
 
+    /* (2.4.6) a file's length and a short sum of its text, as version.json gives it (tools/make-update-pack.js): GitHub
+       goes on giving a changed file's old text for some 5 minutes, and an update taken then mixed two versions */
+    function sumOf(text) {
+        var h = 0, s = String(text);
+        for (var i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+        return s.length + "." + (h >>> 0).toString(36);
+    }
+    /* sumOf's end */
+    var againTimer = null;
     /* manual: asked from Settings (messages shown) */
     function check(manual) {
         if (busy) return Promise.resolve();
         if (TV.PREVIEW && !TV.DESKTOP) { if (manual) TV.toast(T("Updates happen on the screen.")); return Promise.resolve(); }
         busy = true;
         if (manual) TV.toast(T("Checking for an update…"));
+        return deskUpdate(manual).then(function (done) { return done ? undefined : pages(manual); }).then(function () { busy = false; }, function () { busy = false; });
+    }
+    /* (#178) Windows: the app itself, its pages in it, downloaded and installed (desktop/winupdate.js). By itself, it is
+       installed when APL TV is left; asked for in Settings, at once if you want. false: nothing for the app, its pages then */
+    var deskTold = "";
+    function deskUpdate(manual) {
+        var D = global.APLDesktop && global.APLDesktop.update;
+        if (!D) return Promise.resolve(false);
+        if (!manual && TV.player.state() !== "NONE") return Promise.resolve(false);              // 120 MB: not on top of a video
+        return D.look(global.TV_UPDATE_RAW || betaRaw()).then(function (r) {
+            if (r && r.error) TV.log("app update: " + r.error);
+            if (!r || !r.version) return false;
+            var v = r.version, said = 0;
+            D.onProgress(function (p) { if (manual && p < 100 && Date.now() - said > 1500) { said = Date.now(); TV.toast(T("Downloading APL TV {v}… {p} %", { v: v, p: p })); } });
+            TV.log("app update " + v + ": downloading");
+            return D.fetch().then(function (f) {
+                if (!f || !f.version) { TV.log("app update: " + (f && f.error || "?")); return false; }
+                TV.log("app update " + v + " downloaded and checked");
+                if (!manual) {
+                    if (deskTold !== v) { deskTold = v; TV.toast(T("APL TV {v} is ready: it installs when you leave APL TV", { v: v })); }
+                    return true;
+                }
+                TV.alert({ title: T("APL TV {v} is ready", { v: v }), message: T("APL TV closes, installs it and opens again, in less than a minute. Your playlists and settings stay."),
+                    buttons: [{ label: T("Update Now"), run: function () { D.install().then(function (ok) { if (!ok) TV.toast(T("Update failed: {error}. Try again later.", { error: "setup" })); }); } }, { label: T("When I Leave APL TV") }] });
+                return true;
+            });
+        }).catch(function (e) { TV.log("app update: " + (e && e.message)); return false; });
+    }
+    function pages(manual) {
         return getRaw("version.json").then(function (txt) {
             var v = JSON.parse(txt);
             // back from Beta: the stable version comes back, even when it is older than the beta that runs
@@ -103,19 +211,38 @@
                 reinstallNotice(v, manual);
                 return;
             }
-            var paths = (v.scripts || []).concat(v.styles || []).filter(function (p) { return !/\.local\./.test(p) && /^(js|css)\/[\w.-]+\.(js|css)$/.test(p); });
+            /* (2.4.2) An iPhone or an iPad: the downloaded version never fits in its page storage (WebKit keeps 5 MB, some 2.5
+               million characters of a text like this one, 3.8 million): "not enough space on the screen" at each check
+               (crash report #306). Its new .ipa instead. */
+            if (TV.IOS) { TV.log("update " + v.version + ": too big for the iPhone's page storage, its new .ipa to install"); reinstallNotice(v, manual); return; }
+            // (2.5) a phone keeps the files only phones and computers load too (tools/make-build.py PHONE_ONLY); a TV does not
+            var list = (TV.PHONE && TV.ANDROID && !TV.IOS || TV.DESKTOP) && v.phone_scripts ? v.phone_scripts : v.scripts;
+            var paths = (list || []).concat(v.styles || []).filter(function (p) { return !/\.local\./.test(p) && /^(js|css)\/[\w.-]+\.(js|css)$/.test(p); });
             var files = {};
             return Promise.all(paths.map(function (p) { return getText(raw() + p).then(function (t) { files[p] = t; }); })).then(function () {
-                save({ version: v.version, loader: loader, scripts: v.scripts, styles: v.styles, body: v.body || null, files: files, at: Date.now(), channel: beta() ? "beta" : "stable" });
+                var old = v.sums ? paths.filter(function (p) { return v.sums[p] && sumOf(files[p]) !== v.sums[p]; }) : [];
+                if (old.length) {
+                    TV.log("update " + v.version + ": GitHub still gives " + old.length + " old files (" + old.slice(0, 3).join(", ") + "), again in 10 minutes");
+                    if (manual) TV.toast(T("APL TV {v} is still being put online: it is tried again in 10 minutes.", { v: v.version }));
+                    clearTimeout(againTimer); againTimer = setTimeout(function () { check(false); }, 600000);
+                    return;
+                }
+                save({ version: v.version, loader: loader, scripts: list, styles: v.styles, body: v.body || null, files: files, at: Date.now(), channel: betaRaw() ? "beta" : "stable" });       // (3.4) Beta with nothing there: a stable version, and said so
                 leaving = false;
                 TV.log("update " + v.version + " downloaded");
-                TV.toast(v.notes ? T("APL TV {v} is ready: {notes}", { v: v.version, notes: v.notes }) : T("APL TV {v} is ready", { v: v.version }));
                 restartWhenIdle();
+                /* (#178) asked for in Settings: "it is ready" was all there was to see, the new version only started once back
+                   on Home with nothing open; now it can start at once */
+                if (manual) {
+                    TV.alert({ title: T("APL TV {v} is ready", { v: v.version }), message: v.notes || "", buttons: [{ label: T("Restart Now"), run: function () { global.location.reload(); } }, { label: T("Later") }] });
+                    return;
+                }
+                TV.toast(v.notes ? T("APL TV {v} is ready: {notes}", { v: v.version, notes: v.notes }) : T("APL TV {v} is ready", { v: v.version }));
             });
         }).catch(function (e) {
             TV.log("update check failed: " + (e && e.message));
             if (manual) TV.toast(T("Update failed: {error}. Try again later.", { error: (e && e.message) || T("no network") }));
-        }).then(function () { busy = false; });
+        });
     }
 
     /* An update that needs this TV's own part installed again: said once per version (and each time it is asked for) */
@@ -123,6 +250,7 @@
         if (!manual && TV.pref("updateNotified") === v.version) return;
         TV.setPref("updateNotified", v.version);
         TV.toast(TV.WEBOS ? T("APL TV {v} is out: install its new .ipk once", { v: v.version })
+               : TV.IOS ? T("APL TV {v} is out: install its new .ipa once from github.com/Knikt/APL-TV/releases", { v: v.version })
                : TV.ANDROID && store() ? T("APL TV {v} is out: update it in {store}", { v: v.version, store: store() === "amazon" ? "Amazon Appstore" : "Google Play" })
                : TV.ANDROID ? T("APL TV {v} is out: install its new .apk once", { v: v.version })
                // (2.0) a computer (Windows, macOS, Linux, the Steam Deck's Flatpak): its own new file, from the Releases page
@@ -147,7 +275,7 @@
         if (ipkReady) { if (manual) TV.toast(T("APL TV {v} is ready: it installs when you leave APL TV", { v: ipkReady.version })); return Promise.resolve(true); }
         return hbcThere().then(function (yes) {
             if (!yes) { TV.log("ipk update: no Homebrew Channel"); return false; }
-            return TV.helper.ready().then(function () { return TV.helper.ipkInfo(global.TV_UPDATE_RAW || betaRaw()); }).then(function (r) {
+            return TV.helper.ready().then(function () { return TV.helper.ipkInfo(global.TV_UPDATE_RAW || betaRaw(), TV.UHD_PAGE); }).then(function (r) {      // (2.5.8) in 4K: its 4K package
                 if (r && r.state === "error") TV.log("ipk update: " + r.error);
                 if (!r || r.state !== "ready" || U.cmp(r.version, U.installed) <= 0) return false;
                 ipkReady = r;
@@ -169,6 +297,21 @@
         return true;
     }
     document.addEventListener("visibilitychange", function () { if (document.hidden && TV.WEBOS && ipkReady) ipkInstall(); });
+    /* (2.5.8) Settings > Display > Interface Resolution on LG: the other package of APL TV (1080p or 4K), checked the same way and
+       installed at once by the Homebrew Channel. LG closes APL TV while it installs; it is opened again by hand. Never an
+       older version than the one in use. "no-hbc", "none" (no such package online) or "going". */
+    function ipkSwitch(uhd) {
+        if (!TV.WEBOS || !TV.helper || !TV.helper.ipkInfo) return Promise.resolve("none");
+        return hbcThere().then(function (yes) {
+            if (!yes) return "no-hbc";
+            return TV.helper.ready().then(function () { return TV.helper.ipkInfo(global.TV_UPDATE_RAW || betaRaw(), uhd); }).then(function (r) {
+                if (r && r.state === "error") TV.log("interface resolution: " + r.error);
+                if (!r || r.state !== "ready" || (!!uhd !== /-4k\.ipk$/.test(r.url || "")) || U.cmp(r.version, U.installed) < 0) return "none";
+                ipkReady = r; ipkGoing = false;
+                return ipkInstall() ? "going" : "none";
+            });
+        }).catch(function (e) { TV.log("interface resolution: " + (e && e.message)); return "none"; });
+    }
 
     /* Restarts on the Home page with nothing open, or while APL TV is in the background */
     function restartWhenIdle() {
@@ -228,11 +371,35 @@
         }
         if (!document.hidden && apkPending && apkOk() && global.APLAndroid.apkCanInstall()) { var a = apkPending; apkPending = null; setTimeout(function () { onApk(a); }, 1500); }
     });
+    /* (2.4.6) The .apk's own updates stopped with 2.0.2: Google's Play Protect calls it harmful by mistake, and people would
+       have seen that warning over their TV. The pages went on updating, the app around them did not: nobody in the crash
+       reports had an app newer than 2.3.3 (Reddit: "AC3 still missing", films that judder; both are in the app since 2.4).
+       - Fire TV has no Play Protect: its updates are back, from a list of their own (update-fire.json, signed the same way;
+         update.json keeps no android part, which every version before this one would take on every device).
+       - The others: said once, with what is missing and how to install it; and in Settings > Updates. */
+    /* (3.4, #152) Said below APP_MIN: a Strong box installed with 2.4.1 had 3.2.1's pages, and its MP2 channels without sound:
+       our own MP2 decoder is in the app since 2.4.2, and nothing told it was the app. APP_LAST: the last version that changed
+       the app itself, offered quietly in Settings > Updates; and said (crash report #432: a TCL with the app of 2.5.9, four
+       stops in a day) after a freeze, since that version no longer makes Android wait for the device's storage. */
+    var APP_MIN = "2.5.7", APP_LAST = "3.5.0";
+    function appBelow(v) { return TV.ANDROID && !TV.IOS && !store() && !!U.installed && U.cmp(U.installed, v) < 0; }
+    function newerApp() { return appBelow(APP_LAST); }
+    function oldApp() { return appBelow(APP_MIN) || newerApp() && !!TV.crash && TV.crash.froze(); }
+    function tellApp(asked) {
+        if (!(asked ? newerApp() : oldApp()) || (!asked && TV.pref("oldAppTold") === APP_MIN + " " + U.installed)) return;
+        TV.setPref("oldAppTold", APP_MIN + " " + U.installed);
+        TV.log("told: a newer APL TV app to install (installed " + U.installed + ")");
+        var steps = TV.FIRETV ? T("Open the Downloader app, type 9141513, then Install.")
+            : TV.TOUCH ? T("Open aplsuite.com/download on this device and install the Android file. If Google Play Protect stops it, choose More details, then Install anyway: it is a false alarm we have reported to Google.")
+            : T("Open the Downloader app, type 9141513, then Install. If Google Play Protect stops it, choose More details, then Install anyway: it is a false alarm we have reported to Google.");
+        TV.alert({ title: T("Install the New APL TV App"), message: T("APL TV updates its pages by itself, but the app installed on this device is still {v}. The new one brings fixes for the sound, the picture and devices with little memory. Your playlists and settings stay.", { v: U.installed }) + "\n\n" + steps, buttons: [{ label: T("OK") }] });
+    }
+    function apkList() { return TV.FIRETV ? ["update-fire.json", "update-fire.sig"] : ["update.json", "update.sig"]; }
     function apkUpdate(manual) {
         // a manual check asks once (check() and TV.updater.check both come here: the .apk was downloaded twice at once)
         if (!TV.ANDROID || !apkOk() || Date.now() - apkAsked < (manual ? 15000 : 3 * 3600000)) return;
         apkAsked = Date.now();
-        getRaw("update.json").then(function (j) { return Promise.all([j, getText(raw() + "update.sig")]); }).then(function (r) {
+        getRaw(apkList()[0]).then(function (j) { return Promise.all([j, getText(raw() + apkList()[1])]); }).then(function (r) {
             global.APLAndroid.apkFetch(r[0], r[1].trim());
         }).catch(function (e) { TV.log("apk update: " + e.message); });
     }
@@ -285,7 +452,8 @@
 
     TV.updater = { check: function (manual) { var p = check(manual); serviceUpdate(!!manual); apkUpdate(!!manual); return p; }, reset: reset, service: serviceUpdate, onApk: onApk, apk: apkUpdate, running: function () { return U.running; },
                    // (2.0) LG: quitting APL TV with a new .ipk ready starts its install (true: give it a moment before closing)
+                   ipkSwitch: ipkSwitch,
                    beforeExit: function () { return TV.WEBOS && ipkReady ? ipkInstall() : false; },
-                   installed: function () { return U.installed; }, fromBundle: function () { return U.fromBundle; },
+                   installed: function () { return U.installed; }, oldApp: oldApp, newerApp: newerApp, tellApp: tellApp, fromBundle: function () { return U.fromBundle; },
                    channel: function () { return beta() ? "beta" : "stable"; }, runsBeta: function () { return U.channel === "beta" && !left; }, setChannel: setChannel };
 })(window);
