@@ -26,6 +26,7 @@
     if (TV.IOS && global.APLiOS && global.APLiOS.store) return;
     // every store's package too (2.5.7: Amazon's, Samsung's and LG's as Google Play's): the store tries each version, and brings it
     if (TV.STORE) return;
+    if (TV.LOCAL) return;          // Local Mode (js/core.js): GitHub is not asked, this version stays
 
     var busy = false;
     // (2.0.3) a downloaded version boot.js set aside: why, once in the log (and so in a crash report)

@@ -3791,5 +3791,13 @@ window.TV_LANG_DE = {
     "VAT not included": "zzgl. MwSt.",
     "See Everything": "Alles ansehen",
     "Sign in there with {email}.": "Melde dich dort mit {email} an.",
-    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "Eine Kabine in der Umlaufbahn: dein Film in ihrem Fenster, die Erde bei Nacht hinter deinen Filmen."
+    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "Eine Kabine in der Umlaufbahn: dein Film in ihrem Fenster, die Erde bei Nacht hinter deinen Filmen.",
+    "Local Mode": "Lokaler Modus",
+    "This screen without APL TV's servers: films, sports and guides are asked at their own sources. No account, friends, Watch Together, crash reports nor updates.": "Dieser Bildschirm ohne die Server von APL TV: Filme, Sport und Programmdaten kommen direkt von ihren Quellen. Kein Konto, keine Freunde, kein gemeinsames Schauen, keine Absturzberichte und keine Updates.",
+    "What needs APL TV's servers stops on this screen until you turn Local Mode off: the account and its sync, friends, Watch Together, the phone as a remote. Supporter stays on for 7 days at most. Your playlists, lists and history stay here.": "Was die Server von APL TV braucht, ruht auf diesem Bildschirm, bis du den lokalen Modus ausschaltest: das Konto und seine Synchronisierung, Freunde, gemeinsames Schauen, das Handy als Fernbedienung. Supporter bleibt höchstens 7 Tage aktiv. Deine Playlists, Listen und dein Verlauf bleiben hier.",
+    "Plots, pictures and ratings then need a TMDB key of your own, free: Settings, TMDB Key.": "Handlung, Bilder und Bewertungen brauchen dann einen eigenen, kostenlosen TMDB-Schlüssel: Einstellungen, TMDB-Schlüssel.",
+    "Not in Local Mode: it needs APL TV's server.": "Nicht im lokalen Modus: Dafür braucht es den Server von APL TV.",
+    "In Local Mode, APL TV can't check your account. Turn Local Mode off in Settings to sign in.": "Im lokalen Modus kann APL TV dein Konto nicht prüfen. Schalte den lokalen Modus in den Einstellungen aus, um dich anzumelden.",
+    "Trakt Client ID": "Trakt Client-ID",
+    "Your own app on Trakt, free: create one at trakt.tv/oauth/applications with the redirect address urn:ietf:wg:oauth:2.0:oob, then type its Client ID here.": "Deine eigene, kostenlose App bei Trakt: Leg sie auf trakt.tv/oauth/applications mit der Weiterleitungsadresse urn:ietf:wg:oauth:2.0:oob an und gib hier ihre Client-ID ein."
 };

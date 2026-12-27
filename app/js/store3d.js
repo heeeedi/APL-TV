@@ -723,7 +723,7 @@
     // the picture of the shelf: the package's, else (a TV whose pages were updated over an older package) APL TV's GitHub
     function picture(cb) {
         var U = global.TV_UPDATE || {}, from = [""], tag = U.REPO && U.running ? "https://raw.githubusercontent.com/" + U.REPO + "/v" + U.running + "/app/" : "";
-        if (!TV.WEB && !TV.IOS && !TV.STORE) [tag, U.RAW].forEach(function (u) { if (u) from.push(u); });
+        if (!TV.WEB && !TV.IOS && !TV.STORE && !TV.LOCAL) [tag, U.RAW].forEach(function (u) { if (u) from.push(u); });
         (function next() {
             if (!from.length) return;
             var url = from.shift() + SHELF, im = new Image();

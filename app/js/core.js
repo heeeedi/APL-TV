@@ -66,6 +66,30 @@
        timeshift, editing on the phone...): everywhere but in a web browser and in that package */
     TV.NO_HELPER = !!global.TV_NO_HELPER;
     TV.HELPED = !TV.WEB && !TV.NO_HELPER;
+    /* Local Mode (Settings > Local Mode, this screen's own choice, read at the start): nothing is asked of APL TV's servers
+       (the account, the public data, the crash reports) nor of its GitHub (updates, the list of free films). Each part goes
+       to its own source, or is not shown when only a server can do it. Not in a web browser nor in the package without a
+       helper: they need APL TV's relay. */
+    TV.LOCAL = false;
+    try { TV.LOCAL = TV.HELPED && global.localStorage.getItem("apltv.localMode") === "1"; } catch (e) {}
+    TV.setLocal = function (on) { try { if (on) global.localStorage.setItem("apltv.localMode", "1"); else global.localStorage.removeItem("apltv.localMode"); } catch (e) {} };
+    TV.ownServer = function (url) { return /^(https?|wss?):\/\/(([a-z0-9-]+\.)*apl-tv\.workers\.dev|([a-z0-9-]+\.)*aplsuite\.com|(raw\.githubusercontent|github)\.com\/knikt)([\/:?#]|$)/i.test(String(url)); };
+    // whatever still asks: refused here, before it leaves the screen
+    if (TV.LOCAL) (function () {
+        function stop(url) {
+            if (!TV.ownServer(url)) return;
+            if (TV.log) TV.log("local mode: not asked: " + String(url).replace(/[?#].*$/, "").slice(0, 120));
+            var e = new Error("local mode"); e.code = "local"; throw e;
+        }
+        var xo = global.XMLHttpRequest && global.XMLHttpRequest.prototype.open, f = global.fetch, W = global.WebSocket;
+        if (xo) global.XMLHttpRequest.prototype.open = function (m, url) { stop(url); return xo.apply(this, arguments); };
+        if (f) global.fetch = function (r) { try { stop(r && r.url || r); } catch (e) { return Promise.reject(e); } return f.apply(global, arguments); };
+        if (W) {
+            var L = function (url, p) { stop(url); return p === undefined ? new W(url) : new W(url, p); };
+            L.prototype = W.prototype; L.CONNECTING = 0; L.OPEN = 1; L.CLOSING = 2; L.CLOSED = 3;
+            global.WebSocket = L;
+        }
+    })();
     /* the page that plays a YouTube video in a frame (it wants a page on http or https around it): the helper's own; in
        the package without one, the accounts server's (TV.helper.YT). "": none here */
     TV.ytPage = function () { var H = TV.helper; return !H ? "" : H.YT || (H.PORT ? "http://127.0.0.1:" + H.PORT + "/yt" : ""); };
@@ -1467,7 +1491,7 @@
         function url() { try { return global.localStorage.getItem("apltv.dataServer") || URL0; } catch (e) { return URL0; } }
         TV.cloud = {
             url: url,
-            ok: function () { return Date.now() >= downUntil; },
+            ok: function () { return !TV.LOCAL && Date.now() >= downUntil; },
             down: function (why) {
                 /* (3.1) it answered, and refused that request (4xx): it is not down, the others are still for it. That one is
                    asked at its source, as before; twenty of them, and it is left alone all the same */
@@ -1476,11 +1500,13 @@
                 refused = 0;
                 if (Date.now() >= downUntil) TV.log("data server: " + (why && why.message || why) + ": the sources directly for 10 minutes"); downUntil = Date.now() + 10 * 60000; },
             get: function (path, opts) {
+                if (TV.LOCAL) return Promise.reject(new Error("local mode"));
                 return TV.fetchJSON(url() + path, opts || { timeout: 15000, noProxy: true });
             },
             /* (2.4.2) what the server has (/v1/info): kept 6 hours (js/meta.js and js/sports.js each asked it at every
                start) */
             info: function () {
+                if (TV.LOCAL) return Promise.reject(new Error("local mode"));
                 var c = TV.load("cloudInfo", null);
                 if (c && c.u === url() && c.j && Date.now() - c.at < 6 * 3600000 && Date.now() >= c.at) return Promise.resolve(c.j);
                 if (!infoP) infoP = TV.cloud.get("/v1/info", { timeout: 12000, noProxy: true }).then(function (j) {
@@ -1491,12 +1517,13 @@
                 return infoP;
             },
             // (2.4.2) what is known of it now, without asking (null before the first answer)
-            known: function () { var c = TV.load("cloudInfo", null); return c && c.u === url() && c.j ? c.j : null; },
+            known: function () { if (TV.LOCAL) return null; var c = TV.load("cloudInfo", null); return c && c.u === url() && c.j ? c.j : null; },
             // a request with a body (the public guides: the names of the channels without programmes); 404: the server
             // has nothing for it (null), another refusal or no answer: an error
             /* (2.4.2) sent as plain text (the server reads the JSON all the same): a JSON type made the screen ask the
                server's leave first (a CORS "preflight"), one more request to it for each kind of request every 2 hours */
             post: function (path, body, timeout) {
+                if (TV.LOCAL) return Promise.reject(new Error("local mode"));
                 return TV.http(url() + path, { method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "text/plain" }, timeout: timeout || 45000 }).then(function (r) {
                     if (r.status === 404) return null;
                     if (r.status !== 200) { var e = new Error("HTTP " + r.status); e.status = r.status; throw e; }

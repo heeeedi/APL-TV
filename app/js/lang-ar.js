@@ -3758,5 +3758,13 @@ window.TV_LANG_AR = {
     "VAT not included": "الضريبة غير مشمولة",
     "See Everything": "عرض الكل",
     "Sign in there with {email}.": "سجّل الدخول هناك بحساب {email}.",
-    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "مقصورة في المدار: فيلمك في نافذتها، والأرض ليلاً خلف أفلامك."
+    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "مقصورة في المدار: فيلمك في نافذتها، والأرض ليلاً خلف أفلامك.",
+    "Local Mode": "الوضع المحلي",
+    "This screen without APL TV's servers: films, sports and guides are asked at their own sources. No account, friends, Watch Together, crash reports nor updates.": "هذه الشاشة من دون خوادم APL TV: تُطلب الأفلام والرياضة والأدلة من مصادرها مباشرة. لا حساب ولا أصدقاء ولا مشاهدة معًا ولا تقارير أعطال ولا تحديثات.",
+    "What needs APL TV's servers stops on this screen until you turn Local Mode off: the account and its sync, friends, Watch Together, the phone as a remote. Supporter stays on for 7 days at most. Your playlists, lists and history stay here.": "يتوقف على هذه الشاشة كل ما يحتاج إلى خوادم APL TV حتى توقف الوضع المحلي: الحساب ومزامنته، الأصدقاء، المشاهدة معًا، الهاتف كجهاز تحكم. يبقى وضع الداعم مفعّلاً 7 أيام على الأكثر. تبقى قوائم التشغيل وقوائمك وسجلك هنا.",
+    "Plots, pictures and ratings then need a TMDB key of your own, free: Settings, TMDB Key.": "تحتاج القصص والصور والتقييمات عندئذ إلى مفتاح TMDB خاص بك، وهو مجاني: الإعدادات، مفتاح TMDB.",
+    "Not in Local Mode: it needs APL TV's server.": "غير متاح في الوضع المحلي: يحتاج إلى خادم APL TV.",
+    "In Local Mode, APL TV can't check your account. Turn Local Mode off in Settings to sign in.": "في الوضع المحلي لا يستطيع APL TV التحقق من حسابك. أوقف الوضع المحلي من الإعدادات لتسجيل الدخول.",
+    "Trakt Client ID": "Client ID من Trakt",
+    "Your own app on Trakt, free: create one at trakt.tv/oauth/applications with the redirect address urn:ietf:wg:oauth:2.0:oob, then type its Client ID here.": "تطبيقك الخاص على Trakt، مجاني: أنشئه في trakt.tv/oauth/applications بعنوان إعادة التوجيه urn:ietf:wg:oauth:2.0:oob، ثم اكتب Client ID الخاص به هنا."
 };

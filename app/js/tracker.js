@@ -18,6 +18,7 @@
        notReady: what is said while the server has none (503) */
     function appId(name, notReady) {
         var key = "apltv." + name + "Id";
+        if (TV.LOCAL) return hasId(name) ? Promise.resolve(ownId(name) || ls(key)) : Promise.reject(Object.assign(new Error(notReady), { notReady: true }));
         return TV.http(server() + "/v1/" + name + "/info", { timeout: 15000 }).then(function (r) {
             var j = null;
             try { j = JSON.parse(r.text); } catch (e) {}
@@ -26,6 +27,12 @@
             throw new Error("HTTP " + r.status);
         }).catch(function (e) { var kept = ls(key); if (kept && !e.notReady) return kept; throw e; });
     }
+
+    /* Local Mode (js/core.js TV.LOCAL): the server is not asked. The id it gave before is still good (it is public), or
+       that of an app of your own on the service (Settings > Trakt), which goes first */
+    function ownId(name) { return ls("apltv." + name + "OwnId") || ""; }
+    function setOwnId(name, v) { lsSet("apltv." + name + "OwnId", String(v || "").trim()); }
+    function hasId(name) { return !TV.LOCAL || !!(ownId(name) || ls("apltv." + name + "Id")); }
 
     /* ---------- a title's TMDB id ---------- */
     function tmdbNow(item) {
@@ -65,5 +72,5 @@
         return Promise.all(asks).then(function () { return { keys: out, map: keep }; });
     }
 
-    TV.tracker = { ls: ls, lsSet: lsSet, server: server, appId: appId, tmdbNow: tmdbNow, tmdbOf: tmdbOf, isSeries: isSeries, keyOf: keyOf, localKeys: localKeys };
+    TV.tracker = { ls: ls, lsSet: lsSet, server: server, appId: appId, hasId: hasId, ownId: ownId, setOwnId: setOwnId, tmdbNow: tmdbNow, tmdbOf: tmdbOf, isSeries: isSeries, keyOf: keyOf, localKeys: localKeys };
 })(window);

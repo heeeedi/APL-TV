@@ -22,6 +22,7 @@
     // The relay (tools/crash-relay/README.md). Development builds can point at a test one (localStorage apltv.crashRelay).
     var RELAY = "https://apl-tv-crash.apl-tv.workers.dev";
     function relay() {
+        if (TV.LOCAL) return "";
         var o = "";
         try { if (TV.DEV) o = global.localStorage.getItem("apltv.crashRelay") || ""; } catch (e) {}
         return (o || RELAY).replace(/\/+$/, "");

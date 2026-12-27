@@ -274,7 +274,7 @@
     /* (2.3) The sports of people and fields (SPORTS' ev) come from APL TV's data server only, up to 16 boards a request
        (/v1/events). A server without them (the one before 2.3, /v1/info says so): those sports are simply not there.
        Asked when Sports opens (or the scores over the video), again after 30 minutes if it had none. */
-    var evOk = null, evAt = 0, evP = null, evBatch = null, evWait = 0;
+    var evOk = TV.LOCAL ? true : null, evAt = 0, evP = null, evBatch = null, evWait = 0;
     function evCheck() {
         if (evP) return evP;
         if (evOk === true || (evOk === false && Date.now() - evAt < 30 * 60000) || !TV.cloud) return Promise.resolve(!!evOk);
@@ -295,10 +295,105 @@
     function shownSport(sp) { return !sp.ev || !!sp.tsdb || evOk === true; }
     function evAsk(key) {
         if (!evOk) return Promise.reject(new Error("not on the data server"));
+        if (TV.LOCAL) return evHere(key);
         return new Promise(function (resolve, reject) {
             if (!evBatch) { evBatch = []; setTimeout(sendEvBatch, 40); }
             evBatch.push({ key: key, resolve: resolve, reject: reject });
         });
+    }
+    /* Local Mode (js/core.js TV.LOCAL): the same events read here from ESPN, made into the data server's shape (its slimEvent,
+       golfMonth, players, tools/data/worker.js: a change there is made here too). A golf board weighs over 1 MB: kept
+       5 minutes, 20 s while something is on */
+    var EV_KEY = /^(racing|tennis|golf|mma)\/([a-z0-9-]{2,30})\/(\d{8}|\d{6}|players)$/, evKept = {};
+    function evPerson(x) {
+        var a = x.athlete || {}, f = a.flag;
+        return [String(a.id || x.id || ""), a.displayName || a.fullName || a.name || "", a.shortName || a.shortname || "", (typeof f === "string" ? f : f && f.href) || ""];
+    }
+    function evState(s) { var t = (s && s.type) || {}; return { st: t.state || "pre", sn: t.name || "", sd: t.shortDetail || t.detail || "" }; }
+    function evOrder(l) { return (l || []).slice().sort(function (a, b) { return (a.order || 999) - (b.order || 999); }); }
+    function evSlim(sport, e) {
+        var c0 = (e.competitions && e.competitions[0]) || {}, st = evState(e.status || c0.status), kind = { racing: "race", tennis: "tour", golf: "golf", mma: "card" }[sport];
+        var out = { id: String(e.id), name: e.name || "", short: e.shortName || e.name || "", date: e.date, end: e.endDate || "", kind: kind, st: st.st, sn: st.sn, sd: st.sd, bc: [] };
+        var v = e.circuit || (e.venues && e.venues[0]), comps = [];
+        if (v) { out.loc = v.fullName || ""; out.city = (v.address && v.address.city) || ""; out.ctry = (v.address && v.address.country) || ""; }
+        else if (e.venue && e.venue.displayName) out.loc = e.venue.displayName;
+        if (e.groupings) e.groupings.forEach(function (g) { (g.competitions || []).forEach(function (c) { comps.push({ g: (g.grouping && g.grouping.slug) || "", c: c }); }); });
+        else (e.competitions || []).forEach(function (c) { comps.push({ g: "", c: c }); });
+        comps.forEach(function (x) { (x.c.broadcasts || []).forEach(function (b) { (b.names || []).forEach(function (n) { if (out.bc.length < 4 && out.bc.indexOf(n) < 0) out.bc.push(n); }); }); });
+        if (kind === "race") {
+            out.ses = comps.map(function (x) {
+                var c = x.c, s = evState(c.status);
+                return { n: (c.type && (c.type.abbreviation || c.type.text)) || "", t: c.date || c.startDate, st: s.st, sn: s.sn, lap: (c.status && c.status.period) || 0, top: evOrder(c.competitors).slice(0, 10).map(evPerson) };
+            });
+        } else if (kind === "golf") {
+            out.rd = (c0.status && c0.status.period) || 0;
+            out.lead = evOrder(c0.competitors).slice(0, 10).map(function (x) {
+                var s = x.score, p = x.status || {};
+                return evPerson(x).concat([String(s === null || s === undefined ? "" : typeof s === "object" ? s.displayValue : s), p.thru || 0, (p.position && p.position.displayName) || String(x.order || "")]);
+            });
+        } else {
+            out.m = comps.filter(function (x) { return kind !== "tour" || /singles/.test(x.g || (x.c.type && x.c.type.slug) || ""); }).map(function (x) {
+                var c = x.c, s = evState(c.status), cs = c.competitors || [], h = cs.filter(function (y) { return y.homeAway === "home"; })[0] || cs[0], a = cs.filter(function (y) { return y !== h; })[0];
+                function side(y) { return y ? evPerson(y).concat([(y.linescores || []).map(function (l) { return Math.round(l.value || 0); }), y.winner === true || y.winner === "true" ? 1 : 0]) : null; }
+                return { id: String(c.id), t: c.date || c.startDate, st: s.st, sn: s.sn, sd: s.sd, r: (c.round && c.round.displayName) || (c.type && (c.type.text || c.type.abbreviation)) || "",
+                         p: (c.status && c.status.period) || 0, clk: (c.status && c.status.displayClock) || "", a: side(h), b: side(a) };
+            }).filter(function (x) { return x.a && x.b; });
+        }
+        return out;
+    }
+    function evBoard(sport, lg, dates) {
+        var k = sport + "/" + lg + "/" + dates, had = evKept[k], now = Date.now();
+        if (had && now < had.until) return had.p;
+        Object.keys(evKept).forEach(function (x) { if (now >= evKept[x].until) delete evKept[x]; });
+        var me = evKept[k] = { until: now + 60000 };
+        me.p = limited(function () { return espnJSON(API + sport + "/" + lg + "/scoreboard" + (dates ? "?dates=" + dates : ""), { timeout: 20000, noProxy: !TV.HELPED }); }).then(function (j) {
+            var l0 = (j && j.leagues && j.leagues[0]) || {}, b = { events: ((j && j.events) || []).map(function (e) { return evSlim(sport, e); }), cal: (l0.calendar || []).filter(function (c) { return c && typeof c === "object"; }) };
+            if (l0.logos) b.leagues = [{ logos: l0.logos }];
+            var on = b.events.some(function (e) { var t = Date.parse(e.date); return e.st === "in" || (e.st === "pre" && t - Date.now() < 20 * 60000 && t > Date.now() - 3 * 3600000); });
+            me.until = Date.now() + (on ? 20000 : 5 * 60000);
+            return b;
+        });
+        me.p.then(null, function () { if (evKept[k] === me) delete evKept[k]; });
+        return me.p;
+    }
+    // a month of golf is the season's calendar: the event being played in full, the others by name
+    function evGolfMonth(lg, ym) {
+        return evBoard("golf", lg, "").then(function (b) {
+            var cur = {}, now = Date.now();
+            b.events.forEach(function (e) { cur[e.id] = e; });
+            function in_(d) { return String(d || "").replace(/-/g, "").slice(0, 6) === ym; }
+            return { events: b.cal.filter(function (c) { return in_(c.startDate) || in_(c.endDate); }).map(function (c) {
+                var id = String(c.id || (/events\/(\d+)/.exec((c.event && c.event.$ref) || "") || [])[1] || "");
+                return cur[id] || { id: id, name: c.label || "", short: c.label || "", date: c.startDate, end: c.endDate, kind: "golf", st: Date.parse(c.endDate) < now ? "post" : Date.parse(c.startDate) < now ? "in" : "pre", sn: "", sd: "", bc: [] };
+            }).filter(function (e) { return e.id; }) };
+        });
+    }
+    function evPlayers(sport, lg) {
+        var opts = { timeout: 20000, noProxy: !TV.HELPED };
+        if (sport === "tennis") return espnJSON(API + "tennis/" + lg + "/rankings", opts).then(function (j) {
+            return ((j.rankings && j.rankings[0] && j.rankings[0].ranks) || []).slice(0, 100).map(function (x) { return evPerson(x).concat([x.current || 0]); });
+        });
+        if (sport === "racing") return espnJSON("https://site.api.espn.com/apis/v2/sports/racing/" + lg + "/standings", opts).then(function (j) {
+            var c = (j.children || [])[0];
+            return ((c && c.standings && c.standings.entries) || []).slice(0, 60).map(function (x, i) { return evPerson(x).concat([i + 1]); });
+        });
+        if (sport === "golf") return limited(function () { return espnJSON(API + "golf/" + lg + "/scoreboard", opts); }).then(function (j) {
+            var e = (j.events || [])[0], c = e && e.competitions && e.competitions[0];
+            return evOrder(c && c.competitors).slice(0, 80).map(function (x) { return evPerson(x).concat([0]); });
+        });
+        // the fighters of the cards on now and of this month's
+        return Promise.all([evBoard(sport, lg, ""), evBoard(sport, lg, espnDay(Date.now()).slice(0, 6)).then(null, function () { return { events: [] }; })]).then(function (bs) {
+            var seen = {}, out = [];
+            bs.forEach(function (b) { b.events.forEach(function (e) { (e.m || []).forEach(function (f) { [f.a, f.b].forEach(function (p) { if (p[0] && !seen[p[0]]) { seen[p[0]] = 1; out.push(p.slice(0, 4).concat([0])); } }); }); }); });
+            return out.slice(0, 200);
+        });
+    }
+    function evHere(key) {
+        var m = EV_KEY.exec(key);
+        if (CRICKET_DAY.test(key)) return new Promise(function (ok, ko) { cricketDirect({ key: key, resolve: ok, reject: ko }, "local mode"); });
+        if (!m) return Promise.reject(new Error("no board"));
+        if (m[3] === "players") return evPlayers(m[1], m[2]).then(function (l) { return { players: l }; });
+        return m[1] === "golf" && m[3].length === 6 ? evGolfMonth(m[2], m[3]) : evBoard(m[1], m[2], m[3]);
     }
     function sendEvBatch() {
         var all = evBatch || [];

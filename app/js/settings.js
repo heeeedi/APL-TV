@@ -156,7 +156,7 @@
         if (asKid) return kidPage();
         var rows = [];
         // (2.0) the account first, as on a phone: everything that follows a person from screen to screen
-        if (TV.account) {
+        if (TV.account && !TV.LOCAL) {
             var A = TV.account;
             rows.push(A.signedIn()
                 ? { label: A.email(), value: syncedLabel(), acc: "chevron", icon: "person", desc: TV.pref("syncSources") ? T("Your APL TV account. Continue Watching, your history, favorites, My List, profiles, settings and playlists are the same on all your screens.") : T("Your APL TV account. Continue Watching, your history, favorites, My List, profiles and settings are the same on all your screens. Your playlists stay on each screen, unless you turn on Sync Playlists and Accounts."), run: function () { push(accountPage()); } }
@@ -643,6 +643,21 @@
             rows.push({ label: T("On the TV's Home Screen"), value: TV.pref("homeOff") ? T("Off") : T("On"),
                 desc: T("The movies and episodes you're watching, and your favorite channels, on the TV's Home screen. Off takes them away."),
                 run: function () { TV.setPref("homeOff", !TV.pref("homeOff")); if (TV.pushShelf) TV.pushShelf(); redraw(); } });
+        // js/core.js TV.LOCAL: this screen without APL TV's servers
+        if (TV.HELPED) rows.push({ label: T("Local Mode"), value: TV.LOCAL ? T("On") : T("Off"), icon: "home",
+            desc: T("This screen without APL TV's servers: films, sports and guides are asked at their own sources. No account, friends, Watch Together, crash reports nor updates.") + " " + T("APL TV restarts to apply it."),
+            run: function () {
+                function restart() { TV.setLocal(!TV.LOCAL); setTimeout(function () { global.location.reload(); }, 300); }
+                // on: APL TV's public id on Trakt asked a last time, so Trakt can be linked without the server
+                function go(on) {
+                    if (!on || !TV.tracker) { restart(); return; }
+                    Promise.race([TV.tracker.appId("trakt", "").then(null, function () {}), new Promise(function (r) { setTimeout(r, 4000); })]).then(restart);
+                }
+                if (TV.LOCAL) { go(false); return; }
+                TV.alert({ title: T("Local Mode"), message: T("What needs APL TV's servers stops on this screen until you turn Local Mode off: the account and its sync, friends, Watch Together, the phone as a remote. Supporter stays on for 7 days at most. Your playlists, lists and history stay here.") +
+                        (TV.meta.keySource() === "server" ? "\n\n" + T("Plots, pictures and ratings then need a TMDB key of your own, free: Settings, TMDB Key.") : ""),
+                    buttons: [{ label: T("Cancel") }, { label: T("Turn On"), run: function () { go(true); } }] });
+            } });
         rows.push({ label: T("Lock the Settings"), value: TV.pref("settingsPin") ? T("On") : T("Off"), icon: "lock",
             desc: T("A four-digit code to open Settings: children can watch, but can't change or delete your playlists."),
             run: function () {
@@ -690,10 +705,10 @@
         rows.push({ label: T("Refresh All Playlists"), icon: "refresh", run: function () { refreshAll(); } });
         // js/crash.js: after a stop without warning, a report for the developer
         var CRASH = [["ask", T("Ask")], ["always", T("Always Send")], ["never", T("Never")]];
-        rows.push({ label: T("Crash Reports"), acc: "chevron", value: { ask: T("Ask"), always: T("Always Send"), never: T("Never") }[TV.pref("crashReports")] || T("Ask"),
+        if (!TV.LOCAL) rows.push({ label: T("Crash Reports"), acc: "chevron", value: { ask: T("Ask"), always: T("Always Send"), never: T("Never") }[TV.pref("crashReports")] || T("Ask"),
             desc: T("When APL TV stopped unexpectedly, the next start offers to send a report to the developer: the last lines of APL TV's log, your TV's model and the app's version. Never a password or a playlist address."),
             run: function () { choose(T("Crash Reports"), "crashReports", CRASH); } });
-        if (TV.crash) rows.push({ label: T("Send a Report"), acc: "chevron",
+        if (TV.crash && !TV.LOCAL) rows.push({ label: T("Send a Report"), acc: "chevron",
             desc: T("Something doesn't work? Right after the problem, send the developer what APL TV did: the last lines of its log, your TV's model and the app's version, with a code to give on GitHub."),
             run: function () { TV.crash.manual(); } });
         // (2.2.1) the Supporter page on aplsuite.com (was Ko-fi)
@@ -1022,7 +1037,11 @@
             return { label: label, value: K.opt(key) ? T("On") : T("Off"), desc: desc, run: function () { K.setOpt(key, !K.opt(key)); if (key === "ticks" || key === "history") D.ticksChanged(); redraw(); } };
         }
         if (!K.linked()) {
-            rows.push({ label: T("Link Trakt"), icon: "link", acc: "chevron", desc: (TV.PHONE || TV.DESKTOP || TV.WEB ? T("A code shown here, typed on Trakt's page: APL TV opens it for you.") : T("A code shown here, typed on Trakt's page with your phone or computer. Nothing to type with the remote.")) + " " + notice,
+            // Local Mode: Trakt itself is asked, with the id of an app of your own when APL TV's is not known here
+            if (TV.LOCAL) rows.push({ label: T("Trakt Client ID"), value: TV.tracker.ownId("trakt") ? "••••••••" : TV.tracker.hasId("trakt") ? T("Not Needed") : T("Not set"), acc: "chevron", icon: "lock",
+                desc: T("Your own app on Trakt, free: create one at trakt.tv/oauth/applications with the redirect address urn:ietf:wg:oauth:2.0:oob, then type its Client ID here."),
+                run: function (row) { edit(row, { value: TV.tracker.ownId("trakt"), onDone: function (v) { TV.tracker.setOwnId("trakt", v); redraw(); } }); } });
+            if (TV.tracker.hasId("trakt")) rows.push({ label: T("Link Trakt"), icon: "link", acc: "chevron", desc: (TV.PHONE || TV.DESKTOP || TV.WEB ? T("A code shown here, typed on Trakt's page: APL TV opens it for you.") : T("A code shown here, typed on Trakt's page with your phone or computer. Nothing to type with the remote.")) + " " + notice,
                 run: function () { push(traktLinkPage()); } });
             return { title: "Trakt", icon: "link", rows: rows, rebuild: traktPage,
                 desc: T("Your Trakt watchlist becomes My List, what you watch goes to your Trakt history, and what you watched elsewhere gets its tick here.") + " " + notice };

@@ -3903,5 +3903,13 @@ window.TV_LANG_PT = {
     "VAT not included": "IVA não incluído",
     "See Everything": "Ver tudo",
     "Sign in there with {email}.": "Entre lá com {email}.",
-    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "Uma cabine em órbita: seu filme na janela dela, a Terra à noite atrás dos seus filmes."
+    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "Uma cabine em órbita: seu filme na janela dela, a Terra à noite atrás dos seus filmes.",
+    "Local Mode": "Modo local",
+    "This screen without APL TV's servers: films, sports and guides are asked at their own sources. No account, friends, Watch Together, crash reports nor updates.": "Esta tela sem os servidores do APL TV: filmes, esportes e guias são pedidos direto às suas fontes. Sem conta, amigos, Ver juntos, relatórios de falhas nem atualizações.",
+    "What needs APL TV's servers stops on this screen until you turn Local Mode off: the account and its sync, friends, Watch Together, the phone as a remote. Supporter stays on for 7 days at most. Your playlists, lists and history stay here.": "O que precisa dos servidores do APL TV para nesta tela até você desativar o modo local: a conta e a sincronização, os amigos, Ver juntos, o celular como controle. O Supporter continua ativo por no máximo 7 dias. Suas playlists, listas e histórico ficam aqui.",
+    "Plots, pictures and ratings then need a TMDB key of your own, free: Settings, TMDB Key.": "Sinopses, imagens e notas precisam então da sua própria chave do TMDB, gratuita: Configurações, Chave do TMDB.",
+    "Not in Local Mode: it needs APL TV's server.": "Não no modo local: precisa do servidor do APL TV.",
+    "In Local Mode, APL TV can't check your account. Turn Local Mode off in Settings to sign in.": "No modo local, o APL TV não consegue verificar sua conta. Desative o modo local nas Configurações para entrar.",
+    "Trakt Client ID": "Client ID do Trakt",
+    "Your own app on Trakt, free: create one at trakt.tv/oauth/applications with the redirect address urn:ietf:wg:oauth:2.0:oob, then type its Client ID here.": "Seu próprio app no Trakt, gratuito: crie um em trakt.tv/oauth/applications com o endereço de redirecionamento urn:ietf:wg:oauth:2.0:oob e digite aqui o Client ID."
 };

@@ -484,7 +484,7 @@
 
     TV.friends = {
         // Settings > Friends, Who's Watching: shown for a grown-up profile (signed out: Friends says what it needs)
-        shown: function () { return !!TV.account && !kid(); },
+        shown: function () { return !TV.LOCAL && !!TV.account && !kid(); },
         can: function () { return ready(); },
         canInvite: function () { return ready() && avail === true && st.friends.length > 0; },
         row: function (k) {

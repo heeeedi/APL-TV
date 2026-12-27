@@ -31,7 +31,7 @@
 
     function perf() { return global.performance && global.performance.now ? global.performance.now() : Date.now(); }
     function cid(id) { var h = 5381; id = String(id); for (var i = 0; i < id.length; i++) h = ((h * 33) ^ id.charCodeAt(i)) >>> 0; return h.toString(36); }
-    function saved() { var s = TV.load("subsRoom", null); return s && s.code && s.exp > Date.now() + 600000 && s.srv === TV.account.server() ? s : null; }
+    function saved() { if (TV.LOCAL) return null; var s = TV.load("subsRoom", null); return s && s.code && s.exp > Date.now() + 600000 && s.srv === TV.account.server() ? s : null; }
     function videoNow() { var v = TV.osd.vodNow(); return v && v.item ? { v: v, id: cid(v.item.id + (v.ep ? "|" + v.ep.id : "")) } : null; }
 
     /* ---------- the picture's minute, to a few hundredths of a second ----------

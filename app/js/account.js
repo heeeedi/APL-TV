@@ -148,6 +148,7 @@
     function refreshPlan(force) {
         var a = acct();
         if (!a) { if (planRead()) planSet(null); return Promise.resolve(planNow()); }
+        if (TV.LOCAL) return Promise.resolve(planNow());          // Local Mode (js/core.js): what was signed holds until its end
         if (!force && Date.now() - planAsked < 6 * 3600 * 1000) return Promise.resolve(planNow());
         planAsked = Date.now();
         return api("/v1/plan", {}, a.token).then(function (r) {
@@ -171,6 +172,7 @@
 
     /* ---------- the server ---------- */
     function api(path, o, token) {
+        if (TV.LOCAL) { var off = new Error("local mode"); off.code = "local"; return Promise.reject(off); }
         o = o || {};
         var h = { "Content-Type": "application/json" };
         if (token) h.Authorization = "Bearer " + token;
@@ -187,7 +189,7 @@
     }
     function why(e) {
         var c = e && (e.code || e.message);
-        return c === "wrong" ? T("Wrong e-mail or password.") : c === "wrong_code" ? T("Wrong e-mail or recovery code.") : c === "taken" ? T("An account already uses this e-mail address.") : c === "too_many" ? T("Too many tries: wait 15 minutes.") : c === "slow" ? T("Too many tries from this connection: wait a little, then try again.")
+        return c === "local" ? T("Not in Local Mode: it needs APL TV's server.") : c === "wrong" ? T("Wrong e-mail or password.") : c === "wrong_code" ? T("Wrong e-mail or recovery code.") : c === "taken" ? T("An account already uses this e-mail address.") : c === "too_many" ? T("Too many tries: wait 15 minutes.") : c === "slow" ? T("Too many tries from this connection: wait a little, then try again.")
             : c === "email" ? T("This e-mail address does not look right.") : c === "signed_out" ? T("This screen was signed out.") : c === "no_crypto" ? T("This screen cannot encrypt your data, so it cannot use an account.")
             : /Failed to fetch|NetworkError|Load failed/i.test(String(c)) ? T("No connection to APL TV's server.")
             : c === "too_big" ? T("Your account is full: what changes here no longer goes to your other screens. Very long lists of favorites and imported histories take the most room.")
@@ -721,7 +723,7 @@
     var busy = null, soon = null, lastErr = "", dirty = false, pulledAt = 0;
     function syncNow() {
         var a = acct();
-        if (!a || !S) return Promise.resolve(false);
+        if (!a || !S || TV.LOCAL) return Promise.resolve(false);
         if (busy) return busy;
         var key, changed = [], tries = 0, sent = false;
         dirty = false;
@@ -1021,8 +1023,8 @@
 
     TV.account = {
         remote: remote, markOf: markOf,            // (2.4) js/data.js removeSource: a profile's playlist deleted here, still known on the other screens
-        moveOut: moveOut, moveIn: moveIn, packAll: packAll, unpackAll: unpackAll, summary: summary,
-        signedIn: function () { return !!acct(); },
+        moveOut: TV.LOCAL ? null : moveOut, moveIn: TV.LOCAL ? null : moveIn, packAll: packAll, unpackAll: unpackAll, summary: summary,
+        signedIn: function () { return !TV.LOCAL && !!acct(); },
         email: function () { var a = acct(); return a ? a.email : ""; },
         lastSync: function () { var a = acct(); return a ? a.at : 0; },
         lastError: function () { return lastErr; },

@@ -3755,5 +3755,13 @@ window.TV_LANG_ZH = {
     "VAT not included": "不含增值税",
     "See Everything": "查看全部",
     "Sign in there with {email}.": "请在网站上用 {email} 登录。",
-    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "轨道上的舱室：你的电影在舷窗里放映，影片背后是夜晚的地球。"
+    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "轨道上的舱室：你的电影在舷窗里放映，影片背后是夜晚的地球。",
+    "Local Mode": "本地模式",
+    "This screen without APL TV's servers: films, sports and guides are asked at their own sources. No account, friends, Watch Together, crash reports nor updates.": "此屏幕不使用 APL TV 的服务器：影片、体育和节目指南直接向各自的来源获取。没有账户、好友、一起看、崩溃报告和更新。",
+    "What needs APL TV's servers stops on this screen until you turn Local Mode off: the account and its sync, friends, Watch Together, the phone as a remote. Supporter stays on for 7 days at most. Your playlists, lists and history stay here.": "在你关闭本地模式之前，此屏幕上需要 APL TV 服务器的功能会停止：账户及其同步、好友、一起看、用手机当遥控器。Supporter 最多再保持 7 天。你的播放列表、清单和历史记录保留在这里。",
+    "Plots, pictures and ratings then need a TMDB key of your own, free: Settings, TMDB Key.": "简介、图片和评分届时需要你自己的免费 TMDB 密钥：设置，TMDB 密钥。",
+    "Not in Local Mode: it needs APL TV's server.": "本地模式下不可用：需要 APL TV 的服务器。",
+    "In Local Mode, APL TV can't check your account. Turn Local Mode off in Settings to sign in.": "在本地模式下，APL TV 无法检查你的账户。请在设置中关闭本地模式后再登录。",
+    "Trakt Client ID": "Trakt Client ID",
+    "Your own app on Trakt, free: create one at trakt.tv/oauth/applications with the redirect address urn:ietf:wg:oauth:2.0:oob, then type its Client ID here.": "你自己的 Trakt 应用，免费：在 trakt.tv/oauth/applications 创建，重定向地址填 urn:ietf:wg:oauth:2.0:oob，然后在此输入它的 Client ID。"
 };

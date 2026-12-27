@@ -25,7 +25,7 @@
     /* (2.0) No key of its own: TMDB through APL TV's data server, with the server's key (tools/data/worker.js /v1/tmdb),
        so nobody needs one. A screen with its own key (APL Launcher Setup, Settings) asks TMDB itself, as before. The
        server without a key (503): off for this run. */
-    var viaServer = !KEY;
+    var viaServer = !KEY && !TV.LOCAL;
     function on() { return !!KEY || viaServer; }
     // (2.4.2) asked with a key of its own too (what the server has: /v1/match, /v1/more), kept 6 hours (core.js)
     if (TV.cloud) setTimeout(function () {
@@ -58,9 +58,9 @@
                of failures a second in the log (crash reports #154, #168, #173). APL TV's server instead, for this session,
                said once; the key stays in Settings (a mistyped one can be fixed there). */
             if (e && e.status === 401 && KEY) {
-                if (!keyRefused) TV.log("TMDB refused this screen's key (401): APL TV's server instead until the next start");
-                keyRefused = true; KEY = ""; viaServer = true;
-                if (TV.cloud) return tmdb(path, params);
+                if (!keyRefused) TV.log("TMDB refused this screen's key (401): " + (TV.LOCAL ? "not asked" : "APL TV's server instead") + " until the next start");
+                keyRefused = true; KEY = ""; viaServer = !TV.LOCAL;
+                if (TV.cloud && viaServer) return tmdb(path, params);
             }
             slowDown(e, "TMDB");
             if (/timeout|HTTP 0/.test(e.message) && ++tmdbFails >= 4 && Date.now() >= tmdbDownUntil) {
@@ -295,7 +295,7 @@
         // a key of this screen's own goes in a header, never in the address (addresses end in logs)
         return TV.cloud.get(path + "&locale=" + TV.askLocale, { timeout: 20000, noProxy: true, headers: KEY ? { "X-TMDB-Key": KEY } : undefined }).then(null, function (e) {
             // (2.2.1) this screen's key refused: the server's own key instead, once (as tmdb() does)
-            if (e.status === 401 && KEY) { if (!keyRefused) TV.log("TMDB refused this screen's key (401): APL TV's server instead until the next start"); keyRefused = true; KEY = ""; viaServer = true; return fromServer(path, here); }
+            if (e.status === 401 && KEY) { if (!keyRefused) TV.log("TMDB refused this screen's key (401): " + (TV.LOCAL ? "not asked" : "APL TV's server instead") + " until the next start"); keyRefused = true; KEY = ""; viaServer = !TV.LOCAL; return fromServer(path, here); }
             if (e.status === 401 || e.status === 404) throw e;      // TMDB's own answer (a wrong key, an unknown title): the same here
             TV.cloud.down(e);
             return here();
@@ -356,8 +356,8 @@
                 if (!matchOff) TV.log("TMDB: APL TV's server has no /v1/match yet: the covers one at a time");
                 matchOff = true; TV.save("matchOff", Date.now() + 12 * 3600000);
             } else if (e && e.status === 401 && KEY) {
-                if (!keyRefused) TV.log("TMDB refused this screen's key (401): APL TV's server instead until the next start");
-                keyRefused = true; KEY = ""; viaServer = true;
+                if (!keyRefused) TV.log("TMDB refused this screen's key (401): " + (TV.LOCAL ? "not asked" : "APL TV's server instead") + " until the next start");
+                keyRefused = true; KEY = ""; viaServer = !TV.LOCAL;
             } else if (e && e.status === 429) slowDown(e, "APL TV's server");
             else if (e && e.status >= 500) { if (!matchOff) TV.log("TMDB: /v1/match failed (" + e.status + "): the covers one at a time for this run"); matchOff = true; }
             else if (TV.cloud.down) TV.cloud.down(e);               // no answer: as fromServer does
@@ -1538,7 +1538,7 @@
     });
     function setKey(k) {
         KEY = String(k || "").trim() || (global.TV_KEYS && global.TV_KEYS.tmdb) || "";
-        viaServer = !KEY;
+        viaServer = !KEY && !TV.LOCAL;
         memo = {}; inflight = {}; certMemo = {};
     }
     function testKey(k) {

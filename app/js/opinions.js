@@ -103,7 +103,7 @@
        tally[key] = { at, n, e, b, mine: what of yours is counted in them } */
     var tally = {}, asking = {}, downUntil = 0, sending = {};
     function api(key, body) {
-        if (Date.now() < downUntil) return Promise.reject(new Error("not yet"));
+        if (TV.LOCAL || Date.now() < downUntil) return Promise.reject(new Error("not yet"));
         return TV.http(C.server() + "/v1/feel/" + key, { method: body ? "POST" : "GET", headers: body ? { "Content-Type": "application/json" } : {}, timeout: 8000, body: body ? JSON.stringify(body) : undefined }).then(function (r) {
             var j = null;
             if (r.status === 200) try { j = JSON.parse(r.text); } catch (e) {}

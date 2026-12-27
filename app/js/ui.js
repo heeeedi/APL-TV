@@ -1393,6 +1393,11 @@
     var FIRST = ["star", "film", "bell", "mic", "friends", "ask"];
     function few(all) { return FIRST.map(function (k) { return all.filter(function (x) { return x[0] === k; })[0]; }).filter(Boolean).concat(all.filter(function (x) { return FIRST.indexOf(x[0]) < 0; })).slice(0, 6); }
     TV.becomeSupporter = function (what, after) {
+        if (TV.LOCAL) {
+            TV.alert({ title: T("Supporter"), message: (what ? T("{what} comes with Supporter.", { what: what }) + "\n\n" : "") + T("In Local Mode, APL TV can't check your account. Turn Local Mode off in Settings to sign in."),
+                buttons: [{ label: T("OK"), run: function () { if (after) after(); } }], onCancel: function () { if (after) after(); } });
+            return;
+        }
         var A = TV.account, inn = !!(A && A.signedIn()), here = TV.DESKTOP || TV.TOUCH;
         /* a store's package (Google Play, Amazon, the App Store): what it is, and that an account which has it turns it on
            here. No price, no address: the stores forbid sending people to buy elsewhere */

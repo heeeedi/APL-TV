@@ -27,6 +27,7 @@
     }
     /* GitHub's copy first (the newest list); the app's own when GitHub does not answer. While developing, the app's first. */
     function list() {
+        if (TV.LOCAL) return get(LOCAL);
         var first = TV.DEV || TV.PREVIEW ? LOCAL : REMOTE, then = first === LOCAL ? REMOTE : LOCAL;
         return get(first).catch(function (e) { TV.log("free films " + first + ": " + e.message); return get(then); });
     }

@@ -28,6 +28,7 @@
     "use strict";
 
     var TV = global.TV, T = TV.t, el = TV.el, esc = TV.esc;
+    if (TV.LOCAL) return;                // Local Mode (js/core.js): the leagues are kept by the server
     var NAME = "Couch Cup", SPORTS = /^(soccer|rugby|football|hockey|baseball|volleyball|handball)$/;
     var st = { of: "", leagues: [], asked: [], games: {}, mine: [], me: "" }, avail = null, busy = {}, seenAsk = {}, wantAt = 0;
 

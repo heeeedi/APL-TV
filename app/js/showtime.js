@@ -639,7 +639,7 @@
         function btn(label, icon, run) { var b = el("div", "btn", (icon ? TV.icon(icon, 28) : "") + esc(label)); row.appendChild(b); tiles.push(b); acts.push(run); }
         btn(fresh ? T("Keep It") : T("Close"), "check", function () { s.o.onBack(); });
         if (TV.PHONE) btn(T("Save or Share"), "upload", function () { if (!TV.openSite(link(t))) TV.toast(T("It did not open.")); });
-        else btn(T("On Your Phone"), "phone", function () { phonePage(t); });
+        else if (!TV.LOCAL) btn(T("On Your Phone"), "phone", function () { phonePage(t); });
         if (TV.DESKTOP || (TV.WEB && !TV.PHONE)) btn(T("Save the Picture"), "download", function () { poster(t, "w342", function (pic) { savePic(t, pic); }); });
         if (fresh) btn(T("My Tickets"), "ticket", function () { stop(); album(); });
         else btn(T("Remove"), "trash", function () { TV.alert({ title: T("Remove this ticket?"), message: t.t, buttons: [{ label: T("Cancel") }, { label: T("Remove"), danger: true, run: function () { drop(t); stop(); if (back) back(); } }] }); });

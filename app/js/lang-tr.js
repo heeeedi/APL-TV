@@ -3767,5 +3767,13 @@ window.TV_LANG_TR = {
     "VAT not included": "KDV hariç",
     "See Everything": "Tümünü gör",
     "Sign in there with {email}.": "Orada {email} ile giriş yap.",
-    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "Yörüngede bir kabin: filminiz penceresinde, filmlerinizin arkasında gece vakti Dünya."
+    "A cabin in orbit: your film in its window, the Earth by night behind your movies.": "Yörüngede bir kabin: filminiz penceresinde, filmlerinizin arkasında gece vakti Dünya.",
+    "Local Mode": "Yerel Mod",
+    "This screen without APL TV's servers: films, sports and guides are asked at their own sources. No account, friends, Watch Together, crash reports nor updates.": "Bu ekran APL TV'nin sunucuları olmadan çalışır: filmler, spor ve rehberler doğrudan kendi kaynaklarından alınır. Hesap, arkadaşlar, Birlikte İzle, çökme raporları ve güncellemeler yoktur.",
+    "What needs APL TV's servers stops on this screen until you turn Local Mode off: the account and its sync, friends, Watch Together, the phone as a remote. Supporter stays on for 7 days at most. Your playlists, lists and history stay here.": "APL TV'nin sunucularına ihtiyaç duyan her şey, Yerel Mod'u kapatana kadar bu ekranda durur: hesap ve eşitleme, arkadaşlar, Birlikte İzle, kumanda olarak telefon. Supporter en fazla 7 gün açık kalır. Oynatma listelerin, listelerin ve geçmişin burada kalır.",
+    "Plots, pictures and ratings then need a TMDB key of your own, free: Settings, TMDB Key.": "Konular, görseller ve puanlar bu durumda kendi ücretsiz TMDB anahtarını gerektirir: Ayarlar, TMDB Anahtarı.",
+    "Not in Local Mode: it needs APL TV's server.": "Yerel Mod'da olmaz: APL TV'nin sunucusu gerekir.",
+    "In Local Mode, APL TV can't check your account. Turn Local Mode off in Settings to sign in.": "Yerel Mod'da APL TV hesabını denetleyemez. Oturum açmak için Ayarlar'dan Yerel Mod'u kapat.",
+    "Trakt Client ID": "Trakt Client ID",
+    "Your own app on Trakt, free: create one at trakt.tv/oauth/applications with the redirect address urn:ietf:wg:oauth:2.0:oob, then type its Client ID here.": "Trakt'ta kendi ücretsiz uygulaman: trakt.tv/oauth/applications adresinde urn:ietf:wg:oauth:2.0:oob yönlendirme adresiyle oluştur, sonra Client ID'sini buraya yaz."
 };

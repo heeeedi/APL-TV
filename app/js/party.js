@@ -36,7 +36,9 @@
 (function (global) {
     "use strict";
 
-    var TV = global.TV, T = TV.t, D = TV.data, el = TV.el, esc = TV.esc;
+    var TV = global.TV;
+    if (TV.LOCAL) return;                // Local Mode (js/core.js): the party is kept by the server
+    var T = TV.t, D = TV.data, el = TV.el, esc = TV.esc;
     var POLL = 2000, SLOW = 10000, DRIFT = 2, STILL = 0.7, JUMP = 4;     // seconds apart before a screen is put back in step (playing, paused)
     var P = null;                       // the party: { code, rev, title, pos, playing, at, members }
     var off = 0;                        // the server's clock minus ours (ms)

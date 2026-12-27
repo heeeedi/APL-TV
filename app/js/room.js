@@ -27,7 +27,7 @@
     var S = (global.crypto && global.crypto.subtle) || global.APLSubtle;
     var RETRY = [1, 2, 4, 8, 20], PING_MS = 25000, PONG_MS = 12000;
 
-    function can() { return !!(A && S && global.crypto && typeof global.WebSocket === "function" && global.TextEncoder); }
+    function can() { return !TV.LOCAL && !!(A && S && global.crypto && typeof global.WebSocket === "function" && global.TextEncoder); }
     function b64u(a) { var s = ""; for (var i = 0; i < a.length; i++) s += String.fromCharCode(a[i]); return btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); }
     function unb64u(s) { s = String(s).replace(/-/g, "+").replace(/_/g, "/"); while (s.length % 4) s += "="; var b = atob(s), a = new Uint8Array(b.length); for (var i = 0; i < b.length; i++) a[i] = b.charCodeAt(i); return a; }
     function rand(n) { return b64u(global.crypto.getRandomValues(new Uint8Array(n))); }

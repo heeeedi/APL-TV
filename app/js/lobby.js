@@ -23,7 +23,7 @@
     if (!R) return;
     var DAY = 86400000, KEEP = 600000, ref = TV.load("lobby", null), said = null, busy = false, failed = 0, onNow = 0, soonBusy = false, metaOf = {}, redraw = null, quiet = 0;
 
-    function linked() { return !!(ref && ref.code && ref.key && ref.srv === TV.account.server()); }
+    function linked() { return !TV.LOCAL && !!(ref && ref.code && ref.key && ref.srv === TV.account.server()); }
     function keep(r) { ref = r; if (r) TV.save("lobby", r); else TV.drop("lobby"); }
     function short(u) { return String(u).replace(/^https?:\/\//, ""); }
 
