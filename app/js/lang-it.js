@@ -1650,6 +1650,8 @@ window.TV_LANG_IT = {
     "The row, button or tab you are on in your accent colour instead of white.": "La riga, il pulsante o la scheda su cui sei nel tuo colore di accento invece del bianco.",
     "Glass": "Vetro",
     "How much of what is behind shows through the panels. Solid: no glass at all, the easiest to read.": "Quanto si vede attraverso i pannelli. Pieno: niente vetro, il più facile da leggere.",
+    "Title Preview on Home": "Anteprima del titolo in Home",
+    "In the rows of Home, the title you are on shows at the top of the screen: its picture, logo, details and plot. The row slides under it.": "Nelle righe di Home, il titolo su cui ti trovi appare in alto sullo schermo: immagine, logo, dettagli e trama. La riga scorre sotto.",
     "Movie and Series Cards": "Schede di film e serie",
     "In the rows of Home, Movies and Series: the poster, or a wide picture of the movie with its title. Light Mode keeps the posters.": "Nelle righe di Home, Film e Serie: la locandina, o un'immagine larga del film con il titolo. La modalità leggera tiene le locandine.",
     "Top Bar": "Barra in alto",

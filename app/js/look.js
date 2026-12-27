@@ -90,6 +90,7 @@
     TV.onPref(function (k) {
         // the cards: Home made again the next time it shows, Movies and Series too
         if (k === "cardShape") { ["home", "movies", "series"].forEach(function (v) { var x = TV.views && TV.views[v]; if (x && x.later) x.later(); else if (x && x.invalidate) x.invalidate(); }); return; }
+        if (k === "homePreview") { var hv = TV.views && TV.views.home; if (hv && hv.later) hv.later(); return; }
         if (!KEYS[k]) return;
         apply();
         if (k === "topBar" && TV.shell && TV.shell.retab) TV.shell.retab();
@@ -131,6 +132,10 @@
                 ? T("A slow movement behind the pages, never under a video. Off for now: Reduce Motion or Light Mode is on.")
                 : T("A slow movement behind the pages, never under a video. Only on this screen."), "off")
         ];
+        // not on a phone: its Home has its own banner, and no focus to follow
+        if (!TV.PHONE) rows.splice(5, 0, { label: T("Title Preview on Home"), value: TV.pref("homePreview") ? T("On") : T("Off"),
+            desc: T("In the rows of Home, the title you are on shows at the top of the screen: its picture, logo, details and plot. The row slides under it."),
+            run: function () { TV.setPref("homePreview", !TV.pref("homePreview")); redraw(); } });
         return { title: T("Appearance"), icon: "star", desc: T("The colours of APL TV, its glass, its cards and its top bar."), preview: preview, rebuild: function () { return page(push, choose, redraw); }, rows: rows };
     }
 

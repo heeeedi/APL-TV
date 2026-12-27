@@ -256,6 +256,7 @@
     function scrollerFor(t, axis) {
         for (var e = t; e && e.nodeType === 1 && e !== document.body; e = e.parentNode) {
             if (e.hasAttribute("data-own-touch")) return null;
+            if (axis === "y" && e._steps) return null;       // Home with the title preview (js/home.js): one row at a time
             var o = e._tscroll, sc = null;
             if (o) { if (o.axis === axis && o.max() > 0) return ownScroller(o); continue; }
             if (axis === "y" && e.scrollHeight > e.clientHeight + 4 && (/menu__list/.test(e.className) || /auto|scroll/.test(getComputedStyle(e).overflowY))) return nativeScroller(e);
@@ -712,6 +713,8 @@
         if (down || drag || glide || (wheel && wheel.anim)) return;
         var target = t && t.closest && t.closest(HOVER);
         if (!target || !target.isConnected) return;
+        // Home with the title preview: the row in use only (another one would come up under the mouse); a click goes there
+        if (target.closest(".home.is-stand .row") && !target.closest(".row.is-cur")) return;
         var cur = focused();
         if (cur && same(cur, target)) return;
         // the pages moved by their views: kept where they are while the focus walks to what is under the pointer

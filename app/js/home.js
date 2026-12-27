@@ -269,6 +269,8 @@
         picsEl = el("div", "home__pics", "<i class='home__pic'></i><i class='home__pic'></i><div class='home__vidbox'></div>");
         page.appendChild(picsEl); page.appendChild(headEl); page.appendChild(heroEl); page.appendChild(rowsEl);
         root.appendChild(page);
+        standEl = el("div", "stand");
+        root.appendChild(standEl);
         if (TV.paintProfile) TV.paintProfile();
     }
 
@@ -291,6 +293,7 @@
         heroNav.setTiles(tiles);
         heroNav.blur();
         strips = [];
+        standSync(false);
         TV.bg("");
     }
 
@@ -485,6 +488,16 @@
         if (why[item.id] === "pick") return T("Featured");
         return s ? T("New Series") : T("New Movie");
     }
+    // the line under a title: IMDb, year, genres, length
+    function metaBits(item, m) {
+        var bits = [];
+        if (m.imdb) bits.push(TV.meta.imdbBadge(m.imdb));
+        if (m.year || item.year) bits.push("<span>" + esc(String(m.year || item.year)) + "</span>");
+        if (m.genres && m.genres.length) bits.push("<span>" + esc(m.genres.slice(0, 2).join(", ")) + "</span>");
+        if (m.runtime && item.kind === "movie") bits.push("<span>" + esc(TV.runtime(m.runtime)) + "</span>");
+        if (m.seasons) bits.push("<span>" + esc(m.seasons > 1 ? T("{n} seasons", { n: m.seasons }) : T("1 season")) + "</span>");
+        return bits;
+    }
     function drawHero(item) {
         heroEl.innerHTML = "";
         if (!item) return;
@@ -511,12 +524,7 @@
         TV.meta.lookup(item).then(function (m) {
             if (!m || featured[heroIndex] !== item) return;
             if (m.logo) { var im = el("img", "hero__logo"); im.src = m.logo; im.onload = function () { if (title.parentNode) title.parentNode.replaceChild(im, title); }; }
-            var bits = [];
-            if (m.imdb) bits.push(TV.meta.imdbBadge(m.imdb));
-            if (m.year || item.year) bits.push("<span>" + (m.year || item.year) + "</span>");
-            if (m.genres.length) bits.push("<span>" + esc(m.genres.slice(0, 2).join(", ")) + "</span>");
-            if (m.runtime && item.kind === "movie") bits.push("<span>" + esc(TV.runtime(m.runtime)) + "</span>");
-            if (m.seasons) bits.push("<span>" + esc(m.seasons > 1 ? T("{n} seasons", { n: m.seasons }) : T("1 season")) + "</span>");
+            var bits = metaBits(item, m);
             meta.innerHTML = bits.join("<span class='dot'></span>");
             TV.trimDots(meta);
             TV.meta.certs(item.kind === "series" ? "tv" : "movie", m.tmdbId).then(function (c) {
@@ -527,6 +535,110 @@
             if (m.backdrop) heroBg(item, m.backdrop);
         });
     }
+    /* ---------- the title preview (Settings > Display > Appearance > Title Preview on Home) ----------
+       Down in the rows, the title you are on stands at the top of the screen: its picture, logo, details and plot, and the
+       row slides under it. The words change with the focus itself; the picture as soon as the remote rests (REST ms), with
+       a short fade (js/ui.js TV.bg), the pictures of the titles beside it asked in advance. A slow TV (TV.SMALL) waits
+       longer and asks for none. Not on a phone (its Home has its own banner). */
+    var STAND_Y = 556;                                          // where the row in use starts, under the preview
+    var standEl = null, standFor = null, standKind = "", standTimer = null, ahead = [];
+    var REST = TV.SMALL ? 380 : TV.DESKTOP || TV.WEB ? 30 : 120;
+    function standOn() { return !!TV.pref("homePreview") && !TV.PHONE && !TV.PORTRAIT; }
+    function standing() { return standOn() && zone >= 0 && !!strips[zone]; }
+    function isTitle(x) { return !!x && (x.kind === "movie" || x.kind === "series"); }
+    function standFocus(it, kind) {
+        var same = standFor === it;
+        standFor = it; standKind = kind;
+        if (!same && !(TV.SMALL && TV.isHeld())) standDraw(true);
+        clearTimeout(standTimer);
+        standTimer = setTimeout(standRest, REST);
+    }
+    // the remote rests on it: what TMDB knows, its picture, then the ones beside it
+    function standRest() {
+        var it = standFor;
+        if (!it || !visible || !standing()) return;
+        var x = it.item || it, had = isTitle(x) && !!TV.meta.known(x);
+        if (TV.SMALL) standDraw(false);
+        standPic(it, standKind).then(function (url) {
+            if (standFor !== it || !visible || !standing()) return;
+            if (!had && isTitle(x)) standDraw(false);
+            TV.bg(url, "", REST);
+            if (!TV.SMALL) standAhead(it);
+        });
+    }
+    function standPic(it, kind) {
+        var x = it.item || it;
+        if (isTitle(x)) return TV.meta.lookup(x).then(function (m) { return (m && m.backdrop) || x.backdrop || ""; }, function () { return x.backdrop || ""; });
+        if (kind === "channel" || kind === "tonight") {
+            var ch = kind === "tonight" ? it.ch : it, n = kind === "tonight" ? null : TV.epg.now(ch), p = kind === "tonight" ? it.p : n && n.cur;
+            return p && TV.epg.artOf ? TV.epg.artOf(ch, p).then(function (u) { return u || ""; }, function () { return ""; }) : Promise.resolve("");
+        }
+        if (kind === "collection") {
+            var c0 = (it.cover && D.fromRef(it.cover)) || collectionItems(it)[0];
+            return c0 ? standPic(c0, "") : Promise.resolve("");
+        }
+        return Promise.resolve("");
+    }
+    // the two next ones and the one before: their picture in the screen's memory before you get there (six at most)
+    function standAhead(it) {
+        var s = strips[zone], i = s ? s.items.indexOf(it) : -1;
+        if (i < 0 || !isTitle(it.item || it)) return;
+        [i + 1, i + 2, i - 1].forEach(function (j) {
+            var o = s.items[j];
+            if (!o) return;
+            standPic(o, s.kindOf).then(function (u) {
+                u = TV.sized(u, "w1280");
+                if (!u || ahead.some(function (a) { return a.url === u; })) return;
+                var im = new Image();
+                im.src = u;
+                ahead.push({ url: u, im: im });
+                if (ahead.length > 6) ahead.shift();
+            });
+        });
+    }
+    function standDraw(fresh) {
+        var it = standFor, kind = standKind;
+        if (!it || !standEl) return;
+        var x = it.item || it, m = isTitle(x) ? TV.meta.known(x) : null, small = "", name = x.title || x.name || "", line = "", plot = x.plot || "";
+        if (isTitle(x)) {
+            if (it.resume) small = it.resume.upNext ? T("Up Next") + " · " + (it.resume.epLabel || "") : x.kind === "series" ? it.resume.epLabel || "" : "";
+            line = metaBits(x, m || {}).join("<span class='dot'></span>");
+            if (m) { name = m.title || name; plot = m.overview || plot; }
+        } else if (kind === "channel" || kind === "tonight") {
+            var ch = kind === "tonight" ? it.ch : it, n = kind === "tonight" ? null : TV.epg.now(ch), p = kind === "tonight" ? it.p : n && n.cur;
+            name = p ? p[2] : ch.name; small = p ? ch.name : ""; plot = (p && p[3]) || "";
+            if (p) line = "<span>" + TV.hhmm(p[0]) + " – " + TV.hhmm(p[1]) + "</span>" +
+                (p[0] <= Date.now() ? "<span class='dot'></span><span>" + esc(T("{n} min left", { n: Math.max(1, Math.round((p[1] - Date.now()) / 60000)) })) + "</span>" : "");
+        } else if (kind === "recording" && TV.rec) line = "<span>" + esc(TV.rec.label(it)) + "</span>";
+        var box = el("div", "stand__in" + (fresh ? " is-new" : ""));
+        if (small) box.appendChild(el("div", "hero__kicker", esc(small)));
+        var title = el("div", "hero__title", esc(name));
+        box.appendChild(title);
+        var meta = el("div", "hero__meta", line);
+        if (line) box.appendChild(meta);
+        if (plot) box.appendChild(el("div", "hero__desc", esc(plot)));
+        // the logo in the place of the title; the title itself when the logo is not there within 0.3 s
+        if (m && m.logo) {
+            var im = el("img", "hero__logo"), t = setTimeout(function () { title.style.visibility = ""; }, 300);
+            title.style.visibility = "hidden";
+            im.onload = function () { clearTimeout(t); if (title.parentNode) title.parentNode.replaceChild(im, title); };
+            im.onerror = function () { clearTimeout(t); title.style.visibility = ""; };
+            im.src = m.logo;
+        }
+        standEl.innerHTML = "";
+        standEl.appendChild(box);
+        TV.trimDots(meta);
+    }
+    // shown or not, and the rows gone past out of its way
+    function standSync(on) {
+        if (standEl) standEl.classList.toggle("is-on", on);
+        if (!on) { clearTimeout(standTimer); standFor = null; }
+        document.body.classList.toggle("home-stand", on && visible);
+        page.classList.toggle("is-stand", standOn());
+        page._steps = standOn();
+        strips.forEach(function (s, i) { s.root.classList.toggle("is-above", on && i < zone); s.root.classList.toggle("is-cur", i === zone); });
+    }
+
     function heroStep(d) {
         heroIndex = (heroIndex + d + featured.length) % featured.length;
         TV.sound.tick();
@@ -733,7 +845,7 @@
         var land = kind === "poster" && !opts.make && TV.card.land();
         var s = new TV.Strip({
             // (08/12) the streaming services' tiles have no caption under them: no room kept for one
-            title: title, sub: opts.sub, items: items, kind: kind, height: kind === "poster" && !land ? 440 : kind === "channel" ? 290 : kind === "platform" ? 256 : 300,
+            pin: standOn(), title: title, sub: opts.sub, items: items, kind: kind, height: kind === "poster" && !land ? 440 : kind === "channel" ? 290 : kind === "platform" ? 256 : 300,
             make: opts.make || function (it) { return kind === "channel" ? TV.card.channel(it) : TV.card.title(it); },
             onFocus: function (i, it) { focusItem(it, kind); }
         });
@@ -749,6 +861,7 @@
         }
     }, 800);
     function focusItem(it, kind) {
+        if (standOn()) { if (it && visible) standFocus(it, kind); return; }
         if (kind === "channel" || kind === "platform") return;
         if (kind === "collection") { var c0 = it.cover && D.fromRef(it.cover) || collectionItems(it)[0]; if (c0) bgSoon(c0); return; }
         bgSoon(it.item || it);
@@ -912,7 +1025,7 @@
         if (featured.length && !had) zone = -1;
         heroIndex = Math.min(heroIndex, Math.max(0, featured.length - 1));
         if (featured.length) { heroEl.style.display = ""; rowsEl.style.paddingTop = "0"; drawHero(featured[heroIndex]); }
-        else { heroEl.style.display = "none"; rowsEl.style.paddingTop = "170px"; heroNav = null; showPic(""); }
+        else { heroEl.style.display = "none"; rowsEl.style.paddingTop = (standOn() ? STAND_Y : 170) + "px"; heroNav = null; showPic(""); }
         buildRows();
         if (!featured.length && zone === -1) zone = 0;
         // (2.0) drawn again with the focus on the tabs (a playlist just added, a catalog refreshed): Home shows its top,
@@ -929,9 +1042,10 @@
            featured title yet, a big catalog still loading, kept the rows' zone and hid the bar over the tabs) */
         // and with no featured title, the first row stays under the bar (the start lands there)
         document.body.classList.toggle("in-rows", inRows && visible && !!TV.shell && TV.shell.focusOn() === "view" && (featured.length > 0 || zone > 0));
+        standSync(inRows && standOn());
         if (!inRows) { page.style.transform = "translateY(0)"; return; }
         var top = strips[zone].root.offsetTop;
-        page.style.transform = "translateY(" + Math.min(0, -(top - (TV.PORTRAIT ? 120 : featured.length ? 360 : 170))) + "px)";   // (iPhone) under the status bar
+        page.style.transform = "translateY(" + Math.min(0, -(top - (TV.PORTRAIT ? 120 : standOn() ? STAND_Y : featured.length ? 360 : 170))) + "px)";   // (iPhone) under the status bar
     }
     function paint(active) {
         if (active === undefined) active = TV.shell && TV.shell.focusOn() === "view" && visible;
@@ -961,14 +1075,14 @@
             if (!root) build();
             visible = true;
             if (dirty || !strips.length) render(); else { strips.forEach(function (s) { s.cards.forEach(function (c) { if (c._update) c._update(); }); }); paint(); }
-            TV.bg("");
+            if (!standing()) TV.bg("");                          // (the preview's own picture follows)
             heroPicture();
             // what you watched on your Jellyfin or Emby server from another device: the rows are drawn again when it comes
             if (TV.media && TV.media.fresh) TV.media.fresh();
             // (2.1.1) and in your Stremio account's library (js/stremio.js libFresh)
             if (TV.stremio && TV.stremio.libFresh) TV.stremio.libFresh();
         },
-        hide: function () { visible = false; clearInterval(heroTimer); clearTimeout(trTimer); trStop(); TV.meta.clearQueue(); document.body.classList.remove("in-rows"); },
+        hide: function () { visible = false; clearInterval(heroTimer); clearTimeout(trTimer); trStop(); TV.meta.clearQueue(); document.body.classList.remove("in-rows"); document.body.classList.remove("home-stand"); clearTimeout(standTimer); },
         enter: function () { paint(true); },
         pointAt: function (el) { return TV.pointStrips(strips, el, function (i) { if (zone !== i) { zone = i; paint(true); } }); },   // (2.1) js/ui.js
         /* (iPhone 08/12) back on the featured title: its picture too (Home left from a row by a tab, then come back to by
@@ -1041,6 +1155,7 @@
         if (w === "top" || w === "genre") { if (visible) addGenreRows(); else dirty = true; return; }
         view.invalidate();
     });
+    TV.epg.onUpdate(function () { if (visible && !TV.osd.isOpen() && standing() && standKind === "channel") standDraw(false); });
     TV.epg.onUpdate(function () { if (visible && !TV.osd.isOpen()) strips.forEach(function (s) { s.cards.forEach(function (c) { if (c._update) c._update(); }); }); });
     TV.views = TV.views || {};
     TV.views.home = view;

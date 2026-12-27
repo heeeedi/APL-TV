@@ -30,7 +30,9 @@
     }
     // turned: the picture on screen takes the shade of its new shape
     if (TV.turned) TV.turned(function () { var on = TV.$(bgFlip ? "bgImgB" : "bgImgA"); if (on && bgUrl && on.classList.contains("is-on")) on.style.backgroundImage = bgPicture(bgUrl); });
-    TV.bg = function (url, mode) {
+    /* rest: a picture that follows the remote closely (js/home.js, the title preview): shown once no key has come for
+       that many ms, with a short fade (css/tv2.css .bg.is-quick); without it, the slow cross-fade 380 ms after the last key */
+    TV.bg = function (url, mode, rest) {
         url = TV.sized(url, TV.PHONE ? "w780" : "w1280");
         var b = TV.$("bg"), dark = mode === "dark";
         b.classList.toggle("is-dark", dark);
@@ -42,26 +44,28 @@
         if (url === bgUrl) return;
         bgUrl = url;
         TV.uncalm(bgTimer);
-        bgTimer = TV.calm(function () {
+        b.classList.toggle("is-quick", !!rest);
+        function calmly(fn) { if (rest && Date.now() - TV.keyAt >= rest) { fn(); return null; } return TV.calm(fn, rest || 380); }
+        bgTimer = calmly(function () {
             var a = TV.$(bgFlip ? "bgImgA" : "bgImgB"), o = TV.$(bgFlip ? "bgImgB" : "bgImgA");
             if (!url) { a.classList.remove("is-on"); o.classList.remove("is-on"); b.classList.remove("has-img"); return; }
             var im = new Image();
             im.onload = function () {
                 var swap = function () {
                     if (bgUrl !== url) return;
-                    TV.calm(function () {
+                    calmly(function () {
                         if (bgUrl !== url) return;
                         if (TV.mark) TV.mark("bg");
                         a.style.backgroundImage = bgPicture(url);
                         a.classList.add("is-on"); o.classList.remove("is-on");
                         b.classList.add("has-img");
                         bgFlip = !bgFlip;
-                    }, 380);
+                    });
                 };
                 if (im.decode) im.decode().then(swap, swap); else swap();
             };
             im.src = url;
-        }, 380);
+        });
     };
 
     /* (2.1) A phone or a tablet (TV.NATIVE): a list scrolls with the phone's own scrolling, its glide and its bounce,
@@ -369,6 +373,7 @@
         this.clipEl.appendChild(this.strip);
         this.root.appendChild(this.clipEl);
         this.cards = [];
+        this.pin = !!opts.pin;
         this.build();
         var self = this;
         this.nat = !!TV.NATIVE;
@@ -421,6 +426,7 @@
         TV.lift(c);
         if (this.active) c.classList.add("is-focused");
         if (!this.nat) {                                   // (a phone: the row stays where the finger left it)
+            if (this.pin && !silent) this.scroll = x;      // (js/home.js, the title preview) the card you are on always first on the left
             if (x - this.scroll + w > right) this.scroll = x + w - right;
             if (x - this.scroll < 0) this.scroll = x;
             this.strip.style.transform = "translateX(" + (-this.scroll) + "px)";
@@ -448,7 +454,7 @@
         function right() { return self.width - self.left - 140; }
         return { axis: "x", el: this.strip,
             get: function () { return self.scroll; },
-            max: function () { return Math.max(0, self.items.length * self.step() - right()); },
+            max: function () { return Math.max(0, self.pin ? (self.items.length - 1) * self.step() : self.items.length * self.step() - right()); },
             // (2.3) keep: the focus stays where it is (the mouse over a card only partly in sight: js/touch.js hoverFocus)
             set: function (x, keep) {
                 var n = self.items.length, w = self.step();
